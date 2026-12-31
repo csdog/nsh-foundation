@@ -1,3 +1,4 @@
+use nsh_core::element::palette;
 use nsh_core::{
     SvgPaint,
     canvas::{LineCap, LineJoin},
@@ -46,7 +47,7 @@ pub fn button_surface(label: &'static str, variant: Variant) -> View {
             .font_weight(FontWeight::MEDIUM)
             .text_color(move || match variant {
                 Variant::Primary => theme().primary_foreground,
-                Variant::Destructive => rgb(0xffffff).into(),
+                Variant::Destructive => palette::WHITE.into(),
                 _ => theme().foreground,
             }),
     )
@@ -65,17 +66,17 @@ pub(crate) fn button_container(variant: Variant) -> View {
         .border(px(1.0))
         .border_color(move || match variant {
             Variant::Outline => theme().border,
-            _ => hsla(0.0, 0.0, 0.0, 0.0).into(),
+            _ => transparent_black().into(),
         })
         .bg(move || match variant {
             Variant::Primary => theme().primary,
             Variant::Destructive => theme().destructive,
             Variant::Secondary => theme().secondary,
-            _ => hsla(0.0, 0.0, 0.0, 0.0).into(),
+            _ => transparent_black().into(),
         })
         .hover(|style| style.opacity(0.78))
         .active(|style| style.opacity(0.62))
-        .focus_visible(|style| style.outline(px(2.0)).outline_color(rgb(0x71717a)))
+        .focus_visible(|style| style.outline(px(2.0)).outline_color(|| theme().ring))
 }
 
 pub fn muted(label: impl IntoReactive<SharedString>) -> Text {

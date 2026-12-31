@@ -145,6 +145,7 @@ pub struct AvatarBadge {
     status: Option<SharedString>,
     icon: Option<AnyElement>,
     color: Option<AdaptiveColor>,
+    class: Option<SharedString>,
 }
 
 impl AvatarBadge {
@@ -168,6 +169,12 @@ impl AvatarBadge {
         self
     }
 
+    /// Sets badge classes when no explicit color is provided.
+    pub fn class(mut self, class: impl Into<SharedString>) -> Self {
+        self.class = Some(class.into());
+        self
+    }
+
     fn render(self, size: AvatarSize) -> View {
         let diameter = match size {
             AvatarSize::Small => 8.0,
@@ -185,9 +192,16 @@ impl AvatarBadge {
             .justify_center()
             .ring(px(2.0))
             .ring_color(move || theme().background)
-            .bg(move || self.color.unwrap_or_else(|| theme().primary))
             .text_color(move || theme().primary_foreground)
             .accessibility_elements_hidden(true);
+        if let Some(color) = self.color {
+            badge = badge.bg(color);
+        } else {
+            badge = badge.bg(|| theme().primary);
+            if let Some(class) = self.class {
+                badge = badge.app_class(class);
+            }
+        }
         if let Some(icon) = self.icon.filter(|_| size != AvatarSize::Small) {
             badge = badge.child(icon);
         }

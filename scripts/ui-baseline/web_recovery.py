@@ -29,14 +29,16 @@ async def check_wave(browser, origin, output, site):
               window.draws = 0;
               const draw = WebGLRenderingContext.prototype.drawArrays;
               WebGLRenderingContext.prototype.drawArrays = function(...args) {
-                window.draws++;
+                if (this.getParameter(this.FRAMEBUFFER_BINDING))
+                  window.field = this.getParameter(this.CURRENT_PROGRAM);
+                else window.draws++;
                 return draw.apply(this, args);
               };
               performance.now = () => now;
               window.requestAnimationFrame = fn => { window.next = fn; return 1 };
               window.pointerStrength = () => {
                 const gl = document.querySelector('canvas').getContext('webgl');
-                const program = gl.getParameter(gl.CURRENT_PROGRAM);
+                const program = window.field;
                 return gl.getUniform(program, gl.getUniformLocation(program, 'uPtr'))[2];
               };
               window.advance = ms => {
@@ -51,10 +53,17 @@ async def check_wave(browser, origin, output, site):
         await page.goto(origin + "/")
         canvas = page.locator("#foundation-splash")
         assert await canvas.bounding_box() == dict(x=0, y=0, width=width, height=844)
-        # The idle animation should not compete with startup. Input must
-        # still launch the wave immediately, even during this first frame.
-        await page.evaluate("advance(80); advance(80); advance(80)")
-        assert await page.evaluate("draws") == 1
+        # The background drifts before the first ring sweep. Sample away
+        # from the arches so a changing highlight cannot satisfy this test.
+        patch = dict(x=0, y=0, width=width, height=128)
+        first = await page.screenshot(clip=patch)
+        assert not any(await page.evaluate("advance(80); advance(80); advance(80)"))
+        assert await page.evaluate("draws") == 4
+        assert await page.screenshot(clip=patch) != first
+        bead = page.locator("#foundation-bead")
+        await bead.evaluate("img => img.decode()")
+        assert await bead.get_attribute("src") == "/bead-light.webp"
+        initial = await bead.bounding_box()
         radius = min(width * .34, 844 * .40, 330)
         press = page.touchscreen.tap if width == 390 else page.mouse.click
         await press(width / 2, 422 - radius * .63)
@@ -63,6 +72,8 @@ async def check_wave(browser, origin, output, site):
             assert levels[ring] > .4 and not any(levels[:ring]), levels
             if ring == 4:
                 await page.screenshot(path=output / f"wave-{width}.png")
+        shifted = await bead.bounding_box()
+        assert 0 < initial["y"] - shifted["y"] <= radius * .012 + .01
         settled = await page.evaluate("advance(1800)")
         assert (settled[7] > .9) == (width == 1280), settled
         if width == 1280:
@@ -77,7 +88,7 @@ async def check_wave(browser, origin, output, site):
         levels = await page.evaluate("advance(110)")
         assert levels[0] > .6 and levels[7] < .1, levels
         assert await page.evaluate("pointerStrength()") > .4
-        await page.screenshot(path=output / f"dots-{width}.png")
+        await page.screenshot(path=output / f"flow-{width}.png")
         if width == 390:
             await page.evaluate("advance(900)")
             assert await page.evaluate("pointerStrength()") < .02
@@ -106,6 +117,9 @@ async def check(browser, origin, output):
         try:
             await expect(splash).to_be_visible(timeout=30000)
             await page.wait_for_timeout(500)
+            bead = page.locator("#foundation-bead")
+            await bead.evaluate("img => img.decode()")
+            assert await bead.get_attribute("src") == "/bead-light.webp"
             first = await page.screenshot(path=output / f"splash-{width}.png")
             await page.wait_for_timeout(600)
             second = await page.screenshot()
@@ -115,6 +129,7 @@ async def check(browser, origin, output):
         error = page.get_by_test_id("load-error")
         await expect(error).to_be_visible(timeout=60000)
         await expect(splash).to_have_count(0)
+        await expect(bead).to_have_count(0)
         await page.screenshot(path=output / f"error-{width}.png")
         await page.evaluate("window.sameDocument = true")
         await page.unroute(article)

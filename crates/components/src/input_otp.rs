@@ -325,7 +325,7 @@ impl IntoElement for InputOtp {
             .p_0()
             .bg(AdaptiveColor::TRANSPARENT)
             .text_color(AdaptiveColor::TRANSPARENT)
-            .selection_color(hsla(0.0, 0.0, 0.0, 0.0))
+            .selection_color(transparent_black())
             .caret(false)
             .keyboard_type(if matches!(pattern, InputOtpPattern::Digits) {
                 KeyboardType::Number

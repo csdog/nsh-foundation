@@ -1,5 +1,6 @@
 //! Native typography playground for the five official Typeset preview fixtures.
 
+use nsh_core::element::palette;
 use std::{borrow::Cow, sync::LazyLock};
 
 use components::{
@@ -266,27 +267,17 @@ fn export_foreground() -> AdaptiveColor {
 
 fn dark_panel(style: StyleRefinement) -> StyleRefinement {
     style
-        .bg(control_background())
+        .bg(super::controls::PANEL)
         .text_color(|| theme().foreground.dark)
         .rounded(px(18.0))
         .p(px(11.0))
 }
 
-fn control_background() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0x2e2e2e), rgb(0x161616))
-}
-
-fn control_border() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0x424242), rgb(0x2c2c2c))
-}
-
-const CONTROL_FOOTER_BACKGROUND: AdaptiveColor = AdaptiveColor::rgb(0x292929, 0x1d1d1d);
-
 fn control_footer(style: StyleRefinement) -> StyleRefinement {
     style
         .border_t(px(1.0))
-        .border_color(AdaptiveColor::new(rgb(0x3f3f3f), rgb(0x343434)))
-        .bg(CONTROL_FOOTER_BACKGROUND)
+        .border_color(super::controls::DIVIDER)
+        .bg(super::controls::FOOTER)
 }
 
 fn frame_style(style: StyleRefinement) -> StyleRefinement {
@@ -329,9 +320,9 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
         .gap_1()
         .rounded(px(if mobile { 15.0 } else { 12.0 }))
         .border(px(1.0))
-        .border_color(control_border())
-        .bg(control_background())
-        .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
+        .border_color(super::controls::BORDER)
+        .bg(super::controls::PANEL)
+        .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
         .child(
             view()
                 .flex_1()
@@ -408,8 +399,8 @@ fn footer_button(label: &'static str, height: f32, action: impl Fn() + 'static) 
     panel_button(
         label,
         height,
-        CONTROL_FOOTER_BACKGROUND,
-        AdaptiveColor::new(rgb(0x494949), rgb(0x3f3f3f)),
+        super::controls::FOOTER,
+        super::controls::BUTTON_BORDER,
         action,
     )
 }
@@ -421,7 +412,7 @@ fn rail_rule(before: f32, after: f32) -> View {
         .mx(px(-11.0))
         .mt(px(before))
         .mb(px(after))
-        .bg(control_border())
+        .bg(super::controls::BORDER)
 }
 
 fn desktop_controls(
@@ -439,8 +430,8 @@ fn desktop_controls(
             panel_button(
                 "Menu",
                 38.0,
-                control_background(),
-                control_border(),
+                super::controls::PANEL,
+                super::controls::BORDER,
                 move || menu.open.set(true),
             )
             .justify_between()
@@ -488,8 +479,8 @@ fn mobile_controls(settings: Settings, get_code: Dialog, shuffle: impl Fn() + 's
         .overflow_hidden()
         .rounded(px(18.0))
         .border(px(1.0))
-        .border_color(AdaptiveColor::new(rgb(0x333333), rgb(0x1f1f1f)))
-        .bg(control_background())
+        .border_color(super::controls::DIVIDER)
+        .bg(super::controls::PANEL)
         .pt(px(11.0))
         .gap(px(12.0))
         .child(
@@ -697,16 +688,14 @@ fn task_checkbox(item: &'static Value, typography: Typography) -> (View, Points)
             .justify_center()
             .rounded(px(2.0))
             .when(!checked, |checkbox| {
-                checkbox
-                    .border(px(1.0))
-                    .border_color(AdaptiveColor::new(rgb(0xd1d1d1), rgb(0x626262)))
+                checkbox.border(px(1.0)).border_color(theme().input)
             })
             .bg(if checked {
-                AdaptiveColor::new(rgb(0xd1d1d1), rgb(0x757575))
+                theme().muted_foreground.opacity(0.5)
             } else {
-                AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x3b3b3b))
+                theme().muted
             })
-            .text_color(AdaptiveColor::new(rgb(0xededed), rgb(0x3b3b3b)))
+            .text_color(theme().background)
             .role(AccessibilityRole::Checkbox)
             .disabled(true)
             .label(item["label"].as_str().unwrap_or("Action item"))
@@ -1201,7 +1190,7 @@ fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
         [px(0.0), px(baseline)],
     )
     .h(px(lines * css_layout_points(line_height) + 2.0 * inset))
-    .bg(AdaptiveColor::new(rgb(0xf9f9f9), rgb(0x1b1b1b)))
+    .bg(theme().muted)
     .text_color(export_foreground)
 }
 
@@ -1376,8 +1365,8 @@ fn copy_export(label: &'static str, value: impl Fn() -> String + 'static) -> Vie
                 .self_start()
                 .ps(px(6.0))
                 .pe(px(10.0))
-                .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x141414)))
-                .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x2e2e2e)))
+                .bg(theme().card)
+                .border_color(theme().border)
                 .text_color(export_foreground)
         })
         .on_press(move || {
@@ -1477,8 +1466,8 @@ fn export_body(
         .gap_2()
         .rounded(px(8.0))
         .border(px(1.0))
-        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x383838)))
-        .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x141414)))
+        .border_color(theme().border)
+        .bg(theme().card)
         .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
         .child(
             text(selected_framework)
@@ -1718,7 +1707,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
 
 fn preview_controls(scene: Signal<usize>, settings: Settings, mobile: bool) -> View {
     let origin = super::site_origin();
-    let dock = AdaptiveColor::new(rgb(0x2d2d2d), rgb(0x171717));
+    let dock = super::controls::PANEL;
     let open = button()
         .variant(ButtonVariant::Ghost)
         .accessibility_label("Open in New Tab")
@@ -1783,7 +1772,7 @@ fn preview_controls(scene: Signal<usize>, settings: Settings, mobile: bool) -> V
                                 .rounded(px(10.0))
                                 .bg(move || {
                                     if scene.get() == index {
-                                        AdaptiveColor::new(rgb(0x404040), rgb(0x404040))
+                                        palette::NEUTRAL.shade(700).into()
                                     } else {
                                         dock
                                     }

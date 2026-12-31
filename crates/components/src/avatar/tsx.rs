@@ -31,7 +31,9 @@ pub struct AvatarProps {
     pub grayscale: Prop<bool>,
     /// The accessible status of the badge.
     pub badge_status: Prop<Option<SharedString>>,
-    /// The badge color.
+    /// Classes for the badge, including light and dark backgrounds.
+    pub badge_class: Prop<Option<SharedString>>,
+    /// The badge color, overriding the class background.
     pub badge_color: Prop<Option<Hsla>>,
     /// An optional text glyph in the badge.
     pub badge_icon: Prop<Option<SharedString>>,
@@ -52,6 +54,9 @@ pub fn Avatar(props: AvatarProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     }
     if let Some(status) = props.badge_status.get() {
         let mut badge = AvatarBadge::new(status);
+        if let Some(class) = props.badge_class.get() {
+            badge = badge.class(class);
+        }
         if let Some(color) = props.badge_color.get() {
             badge = badge.color(color.into());
         }

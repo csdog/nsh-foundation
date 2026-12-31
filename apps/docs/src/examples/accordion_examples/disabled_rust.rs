@@ -22,13 +22,13 @@ pub fn preview() -> impl IntoElement {
             false,
         ),
     ];
-    let mut accordion = Accordion::new(&[]);
+    let mut accordion = Accordion::new(&[]).divided();
     for (id, question, answer, disabled) in items {
         accordion = accordion.child(
             AccordionItem::new(
                 id,
                 AccordionTrigger::new(question),
-                AccordionContent::new(text(answer).text_sm()),
+                AccordionContent::new(text(answer).text_sm().line_height(px(20.))),
             )
             .disabled(disabled),
         );

@@ -958,7 +958,7 @@ pub fn Attachment(props: AttachmentProps, cx: Scope<AttachmentEvent>) -> impl In
         if props.removable.get() {
             actions = actions.child(AttachmentAction::with_icon(
                 move || format!("Remove {}", props.title.get()),
-                line_icon("M6 6l12 12M18 6 6 18", 14.0),
+                line_icon("M6 6l12 12M18 6 6 18", 12.0),
                 move || cx.emit(AttachmentEvent::Remove),
             ));
         }

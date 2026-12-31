@@ -1,5 +1,6 @@
 //! Rhea sliders with any fixed number of independently focusable thumbs.
 
+use nsh_core::element::palette;
 use std::rc::Rc;
 
 use nsh_core::{
@@ -628,9 +629,9 @@ fn thumb<const N: usize>(
         .absolute()
         .size(px(THUMB))
         .rounded(px(16.0))
-        .bg(hsla(0.0, 0.0, 1.0, 1.0))
+        .bg(palette::WHITE)
         .ring(px(1.0))
-        .ring_color(hsla(0.0, 0.0, 0.0, 0.10))
+        .ring_color(palette::BLACK.opacity(0.10))
         .shadow_md()
         .cursor_pointer()
         .transition_shadow()

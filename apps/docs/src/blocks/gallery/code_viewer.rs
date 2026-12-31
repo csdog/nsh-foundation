@@ -1,3 +1,4 @@
+use nsh_core::element::palette;
 use std::collections::BTreeMap;
 
 use components::{
@@ -89,7 +90,7 @@ impl FileTree {
                     .focusable(true)
                     .bg(move || {
                         if active() {
-                            AdaptiveColor::rgb(0xeaeaea, 0x292929)
+                            nsh_base::theme().accent
                         } else {
                             AdaptiveColor::TRANSPARENT
                         }
@@ -123,8 +124,8 @@ fn file_row(name: &'static str, indent: Points) -> View {
         .items_center()
         .gap_2()
         .cursor_pointer()
-        .hover(|style| style.bg(AdaptiveColor::rgb(0xeaeaea, 0x292929)))
-        .focus_visible(|style| style.bg(AdaptiveColor::rgb(0xeaeaea, 0x292929)))
+        .hover(|style| style.bg(nsh_base::theme().accent))
+        .focus_visible(|style| style.bg(nsh_base::theme().accent))
 }
 
 fn file_label(name: &'static str) -> Text {
@@ -153,8 +154,8 @@ pub(super) fn panel(
         .border(px(1.0))
         .border_color(border())
         .overflow_hidden()
-        .bg(AdaptiveColor::rgb(0xfafafa, 0x171717))
-        .text_color(AdaptiveColor::rgb(0x171717, 0xfafafa));
+        .bg(nsh_base::theme().muted)
+        .text_color(nsh_base::theme().foreground);
 
     let Some(files) = files_for(block) else {
         return frame
@@ -171,7 +172,7 @@ pub(super) fn panel(
                 .flex_shrink_0()
                 .border_r(px(1.0))
                 .border_color(border())
-                .bg(AdaptiveColor::rgb(0xfafafa, 0x171717))
+                .bg(nsh_base::theme().muted)
                 .child(
                     view()
                         .h(px(48.0))
@@ -218,12 +219,12 @@ pub(super) fn panel(
                                 .size(px(16.0))
                                 .items_center()
                                 .justify_center()
-                                .bg(rgb(0x454545))
+                                .bg(palette::NEUTRAL.shade(700))
                                 .child(
                                     text("TS")
                                         .text_size(px(9.0))
                                         .font_weight(FontWeight::BOLD)
-                                        .text_color(rgb(0xffffff)),
+                                        .text_color(palette::WHITE),
                                 )
                         } else {
                             view().child(block_icon(FILE_ICON, 16.0))

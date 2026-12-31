@@ -3,6 +3,7 @@ use components::{
     input::input,
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
 };
+use nsh_core::element::palette;
 
 use super::{
     CHEVRON, CHEVRON_DOWN, CHEVRONS, DOCS, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -49,8 +50,11 @@ impl Documentation {
             .flex_shrink_0()
             .items_center()
             .justify_center()
-            .bg(AdaptiveColor::new(rgb(0x171717), rgb(0x1447e6)))
-            .text_color(rgb(0xfafafa))
+            .bg(AdaptiveColor::new(
+                palette::NEUTRAL.shade(900),
+                palette::BLUE.shade(700),
+            ))
+            .text_color(palette::NEUTRAL.shade(50))
             .child(mark(GALLERY));
         let title = view()
             .flex_1()
@@ -142,7 +146,7 @@ impl Documentation {
                                     .text_color(foreground())
                                     .placeholder_color(muted())
                                     .border_color(border())
-                                    .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x212121)))
+                                    .bg(nsh_base::theme().card)
                             }),
                     )
                     .child(
@@ -262,9 +266,7 @@ fn page_link(
         })
         .child(text_line(page).style_when(active, |style| style.font_weight(FontWeight::MEDIUM)))
         .on_press(move || state.select(parent, page))
-        .style_when(active, |style| {
-            style.bg(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626)))
-        })
+        .style_when(active, |style| style.bg(nsh_base::theme().secondary))
         .accessibility_state(move || AccessibilityState {
             current: active().then_some(AccessibilityCurrent::Page),
             ..Default::default()
@@ -323,8 +325,8 @@ pub(super) fn newsletter() -> View {
             .test_id("blocks-sidebar-newsletter")
             .rounded(px(14.0))
             .border(px(1.0))
-            .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x2e2e2e)))
-            .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x171717)))
+            .border_color(nsh_base::theme().border)
+            .bg(nsh_base::theme().card)
             .p_4()
             .gap_2()
             .child(
@@ -364,8 +366,8 @@ pub(super) fn newsletter() -> View {
                                     .font_family(GEIST)
                                     .text_color(foreground())
                                     .placeholder_color(muted())
-                                    .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x424242)))
-                                    .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x212121)))
+                                    .border_color(nsh_base::theme().input)
+                                    .bg(nsh_base::theme().card)
                             }),
                     )
                     .child(
@@ -378,8 +380,11 @@ pub(super) fn newsletter() -> View {
                                 .h(px(32.0))
                                 .w_full()
                                 .rounded(px(8.0))
-                                .bg(AdaptiveColor::new(rgb(0x171717), rgb(0x1447e6)))
-                                .text_color(rgb(0xfafafa))
+                                .bg(AdaptiveColor::new(
+                                    palette::NEUTRAL.shade(900),
+                                    palette::BLUE.shade(700),
+                                ))
+                                .text_color(palette::NEUTRAL.shade(50))
                         })
                         .on_press(submit),
                     ),

@@ -1,5 +1,6 @@
 //! Additional interactive cards in the Create theme showcase.
 
+use nsh_core::element::palette;
 use std::time::Duration;
 
 use components::{
@@ -1453,7 +1454,7 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                         .get(value as usize)
                         .map_or_else(SharedString::default, |row| row.0[..3].into())
                 }))
-                .label_class("pt-2.5 text-xs text-center text-[#666666]"),
+                .label_class("pt-2.5 text-xs text-center text-muted-foreground"),
         );
     let chart = view()
         .w_full()
@@ -3491,7 +3492,7 @@ pub(super) fn anomaly(style: &ShowcaseStyle<'_>) -> View {
                         button
                             .h(px(32.0 * scale))
                             .px(px(10.0 * scale))
-                            .border_color(hsla(0.0, 0.0, 0.0, 0.0))
+                            .border_color(transparent_black())
                     })
                     .on_press(move || message.set("Plan preview selected.")),
             )
@@ -3539,7 +3540,7 @@ fn sample_waveform(width: f32, time: f32, scrolling: bool, offset: f32) -> Paint
         let (x, height, opacity) = wave(index);
         painter
             .begin_path()
-            .fill_style(rgb(0x808080).opacity(opacity))
+            .fill_style(palette::NEUTRAL.shade(500).opacity(opacity))
             .round_rect(
                 Bounds::new(
                     Point::new(px(x + offset), px((HEIGHT - height) / 2.0)),
@@ -3550,7 +3551,7 @@ fn sample_waveform(width: f32, time: f32, scrolling: bool, offset: f32) -> Paint
             .fill()
     });
     let fade = (24.0 / width).min(0.3);
-    let opaque = rgb(0xffffff);
+    let opaque = palette::WHITE;
     let clear = opaque.opacity(0.0);
     let mask = CanvasGradient::linear(point(px(0.0), px(0.0)), point(px(width), px(0.0)))
         .add_color_stop(percentage(0.0), opaque)
@@ -4011,7 +4012,7 @@ pub(super) fn not_found(style: &ShowcaseStyle<'_>) -> View {
                 .h(height)
                 .pb(px(scale))
                 .text_color(primary)
-                .border_color(hsla(0.0, 0.0, 0.0, 0.0))
+                .border_color(transparent_black())
                 .px(px(10.0 * scale))
         })
         .on_press(move || {

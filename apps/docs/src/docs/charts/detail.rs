@@ -22,8 +22,8 @@ use nsh_core::{
 
 use super::gallery::{self, GalleryExample};
 use super::{
-    BAR_BAND_PADDING, CHART_INK, MONTHLY, centered_trend_caption, chart_card_style,
-    chart_column_width, chart_touch_tooltip_offset, monthly_values, series_color, wide_chart_grid,
+    BAR_BAND_PADDING, MONTHLY, centered_trend_caption, chart_card_style, chart_column_width,
+    chart_touch_tooltip_offset, monthly_values, series_color, wide_chart_grid,
 };
 
 const RADAR_PLOT_SIZE: f32 = 250.0;
@@ -495,7 +495,7 @@ fn detail_heading(title: &'static str, description: &'static str) -> View {
                     .text_base()
                     .line_height(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(CHART_INK)
+                    .text_color(crate::gallery_colors::ink())
                     .translate_y(px(-1.0)),
             )
             .child(
@@ -682,7 +682,7 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                         .get(value as usize)
                         .map_or_else(SharedString::default, |row| row.0.into())
                 }))
-                .label_class("pt-[13px] text-xs text-center text-[#666666]"),
+                .label_class("pt-[13px] text-xs text-center text-muted-foreground"),
         )
         .child(
             view()

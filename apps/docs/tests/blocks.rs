@@ -608,7 +608,7 @@ fn mobile_blocks_chat_keeps_drafts_and_messages_in_their_own_threads() {
     app.wait_for("id:blocks-chat").unwrap();
 
     app.press("id:chat-new").unwrap();
-    app.wait_for("Start a conversation").unwrap();
+    app.wait_for("id:relay-welcome").unwrap();
     app.type_text("label:Message", "First thread").unwrap();
     app.press("role:button[Send]").unwrap();
     app.wait_for("id:chat-reply").unwrap();
@@ -616,7 +616,7 @@ fn mobile_blocks_chat_keeps_drafts_and_messages_in_their_own_threads() {
     app.press("role:button[History]").unwrap();
     app.wait_for("id:chat-history-underlay").unwrap();
     app.press("role:button[New chat]").unwrap();
-    app.wait_for("Start a conversation").unwrap();
+    app.wait_for("id:relay-welcome").unwrap();
     app.type_text("label:Message", "Second thread").unwrap();
     app.press("role:button[Send]").unwrap();
 
@@ -656,7 +656,7 @@ fn desktop_composer_moves_below_the_transcript_and_preserves_the_editor() {
             .0
     };
     app.press("id:chat-new").unwrap();
-    app.wait_for("Start a conversation").unwrap();
+    app.wait_for("id:relay-welcome").unwrap();
     let initial = composer_top(&app);
     assert!((260.0..580.0).contains(&initial));
     app.type_text("label:Message", "First message").unwrap();
@@ -669,7 +669,7 @@ fn desktop_composer_moves_below_the_transcript_and_preserves_the_editor() {
         Some("Message received. This is a local chat demo.")
     );
     app.press("id:chat-new").unwrap();
-    app.wait_for("Start a conversation").unwrap();
+    app.wait_for("id:relay-welcome").unwrap();
     assert_eq!(composer_top(&app), initial);
 }
 
@@ -682,7 +682,7 @@ fn stopping_a_local_reply_keeps_the_message_and_allows_another_send() {
     app.wait_for("id:blocks-chat").unwrap();
 
     app.press("id:chat-new").unwrap();
-    app.wait_for("Start a conversation").unwrap();
+    app.wait_for("id:relay-welcome").unwrap();
     app.type_text("label:Message", "Keep this message").unwrap();
     app.press("role:button[Send]").unwrap();
     app.wait_for("id:chat-pending").unwrap();
@@ -766,12 +766,17 @@ fn mobile_history_swipes_commit_or_return_to_their_start() {
 }
 
 #[test]
-fn blocks_opens_a_populated_sample_and_allows_switching_to_a_blank_chat() {
+fn relay_opens_blank_and_keeps_sample_chats_in_history() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(390.0), px(844.0));
     config.environment.reduce_motion = true;
     let mut app = Headless::start_at_page(config, "https://foundation.test/#blocks").unwrap();
     app.first_render().unwrap();
+    app.wait_for("id:relay-welcome").unwrap();
+    assert_eq!(app.screen().count("id:chat-message"), Ok(0));
+    app.press("role:button[History]").unwrap();
+    app.press("role:navigation[Chat history] >> Mobile layout review")
+        .unwrap();
     app.wait_for("Mobile layout review").unwrap();
     assert_eq!(app.screen().count("id:chat-message"), Ok(3));
     assert_eq!(app.screen().count("id:chat-reply"), Ok(3));
@@ -784,6 +789,91 @@ fn blocks_opens_a_populated_sample_and_allows_switching_to_a_blank_chat() {
     assert_eq!(app.screen().count("id:chat-reply"), Ok(1));
 
     app.press("id:chat-new").unwrap();
-    app.wait_for("Start a conversation").unwrap();
+    app.wait_for("id:relay-welcome").unwrap();
     assert_eq!(app.screen().count("id:chat-message"), Ok(0));
+}
+
+#[test]
+fn relay_is_in_the_gallery_and_opens_a_centered_new_chat() {
+    for (width, height, expected_width) in [(390., 844., 366.), (1440., 900., 768.)] {
+        let mut config = EngineConfig::new(Root::of::<App>());
+        config.viewport = Size::new(px(width), px(height));
+        config.environment.reduce_motion = true;
+        let mut app = Headless::start_at_page(config, "https://foundation.test/blocks").unwrap();
+        app.first_render().unwrap();
+        app.wait_for("id:blocks-gallery >> id:docs-header").unwrap();
+        assert_eq!(
+            app.screen().count("id:docs-header >> role:button[Relay]"),
+            Ok(0)
+        );
+        app.press("id:blocks-categories >> role:button[Relay]")
+            .unwrap();
+        app.wait_for("id:relay-welcome").unwrap();
+        assert_eq!(
+            app.browser().url(),
+            Some("https://foundation.test/blocks/relay")
+        );
+        let field = app
+            .screen()
+            .layout("id:relay-prompt")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        assert!(
+            (field.size.width.0 - expected_width).abs() <= 1.,
+            "{field:?}"
+        );
+        assert!(
+            (field.origin.y.0 + field.size.height.0 / 2. - height / 2.).abs() < 12.,
+            "{field:?}"
+        );
+        app.press("role:button[What can you do?]").unwrap();
+        app.press("role:button[Draft an outline]").unwrap();
+        app.press("role:button[Send]").unwrap();
+        app.wait_for("id:chat-reply").unwrap();
+    }
+}
+
+#[test]
+fn chatgpt_block_moves_the_whole_page_and_preserves_conversations() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(392.), px(854.));
+    config.environment.os = Os::Ios;
+    config.environment.idiom = Idiom::Phone;
+    config.environment.reduce_motion = true;
+    let mut app = Headless::start_at_page(config, "https://foundation.test/blocks").unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:blocks-chatgpt").unwrap();
+    app.press("id:blocks-chatgpt").unwrap();
+    app.wait_for("id:blocks-chatgpt-app").unwrap();
+    assert_eq!(
+        app.browser().url(),
+        Some("https://foundation.test/blocks/chatgpt")
+    );
+    let drawer = "id:chat-history-underlay";
+    let edge = "id:chat-history-edge";
+    let close = "id:chat-history-return";
+    let main = "id:chat-main-surface";
+    app.wait_for(drawer).unwrap();
+    let bounds = |app: &Headless, selector| app.screen().layout(selector).unwrap().unwrap().bounds;
+    let width = bounds(&app, drawer).size.width.0;
+    assert!((width - 302.).abs() < 1.);
+    assert!((bounds(&app, main).origin.x.0 - width).abs() < 1.);
+    assert_eq!(bounds(&app, main).size.width, px(392.));
+    app.drag(close, point(px(-150.), px(0.)), Default::default())
+        .unwrap();
+    app.wait_for(edge).unwrap();
+    assert_eq!(bounds(&app, main).origin.x, px(0.));
+    app.drag(edge, point(px(160.), px(0.)), Default::default())
+        .unwrap();
+    app.wait_for(drawer).unwrap();
+    app.press("role:button[搜索]").unwrap();
+    app.type_text("label:搜索聊天", "阅读").unwrap();
+    app.press("role:button[整理本周阅读清单和摘要]").unwrap();
+    app.wait_for(edge).unwrap();
+    app.press("role:button[打开导航]").unwrap();
+    app.press("id:app-new-chat").unwrap();
+    app.wait_for("id:relay-welcome").unwrap();
+    app.press("role:button[Blocks]").unwrap();
+    app.wait_for("id:blocks-gallery").unwrap();
 }

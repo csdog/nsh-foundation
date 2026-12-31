@@ -32,7 +32,7 @@ impl Checkbox {
             change: None,
             icon_only: false,
             card: false,
-            outline: false,
+            outline: true,
             id: None,
         }
     }
@@ -80,7 +80,13 @@ impl Checkbox {
         self
     }
 
-    /// Uses an outlined indicator when unchecked.
+    /// Opt into a filled surface even while unchecked.
+    pub fn filled(mut self) -> Self {
+        self.outline = false;
+        self
+    }
+
+    /// Restore the default outlined indicator when unchecked.
     pub fn outline(mut self) -> Self {
         self.outline = true;
         self
@@ -116,7 +122,7 @@ impl Checkbox {
             if filled() {
                 theme().primary
             } else if outline {
-                AdaptiveColor::new(rgba(0xffffff00), rgba(0xffffff0b))
+                theme().input.opacity(if dark() { 0.3 } else { 0.0 })
             } else {
                 theme().input.opacity(0.9)
             }
@@ -127,7 +133,7 @@ impl Checkbox {
             } else if invalid.get() {
                 theme().destructive.opacity(if dark() { 0.5 } else { 1.0 })
             } else if outline {
-                theme().border
+                theme().input
             } else {
                 AdaptiveColor::TRANSPARENT
             }

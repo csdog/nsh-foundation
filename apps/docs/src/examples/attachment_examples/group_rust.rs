@@ -16,7 +16,7 @@ pub fn preview() -> impl IntoElement {
                 )
                 .actions(AttachmentActions::new().child(AttachmentAction::with_icon(
                     "Remove briefing-notes.pdf",
-                    icon(Lucide::X).size(px(14.0)),
+                    icon(Lucide::X).size(px(12.0)),
                     move || visible.set(false),
                 )))
         });
@@ -38,7 +38,7 @@ pub fn preview() -> impl IntoElement {
                 )
                 .actions(AttachmentActions::new().child(AttachmentAction::with_icon(
                     "Remove workspace.png",
-                    icon(Lucide::X).size(px(14.0)),
+                    icon(Lucide::X).size(px(12.0)),
                     move || visible.set(false),
                 )))
         });
@@ -54,7 +54,7 @@ pub fn preview() -> impl IntoElement {
                 )
                 .actions(AttachmentActions::new().child(AttachmentAction::with_icon(
                     "Remove customers.csv",
-                    icon(Lucide::X).size(px(14.0)),
+                    icon(Lucide::X).size(px(12.0)),
                     move || visible.set(false),
                 )))
         });
@@ -70,7 +70,7 @@ pub fn preview() -> impl IntoElement {
                 )
                 .actions(AttachmentActions::new().child(AttachmentAction::with_icon(
                     "Remove renderer.tsx",
-                    icon(Lucide::X).size(px(14.0)),
+                    icon(Lucide::X).size(px(12.0)),
                     move || visible.set(false),
                 )))
         });

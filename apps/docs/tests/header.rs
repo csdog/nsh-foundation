@@ -370,6 +370,9 @@ fn every_component_has_an_outline_with_installation_and_reference() {
         app.first_render().unwrap();
         for name in ["Installation", "Reference"] {
             let link = format!("id:article-toc >> role:link[{name}]");
+            // A lazy article can mount after the first frame under load.
+            app.wait_for(&link)
+                .unwrap_or_else(|err| panic!("{path} {name}: {err:?}"));
             assert_eq!(app.screen().count(&link), Ok(1), "{path} {name}");
         }
     }
@@ -430,4 +433,44 @@ fn drawer_fixtures_support_each_named_preview() {
             "{url}"
         );
     }
+}
+
+#[test]
+fn shared_navigation_links_home_and_keeps_the_sidebar_near_the_header() {
+    for width in [390., 1440.] {
+        let mut app = docs(width);
+        let nav = if width < 940. {
+            app.press("id:docs-menu-trigger").unwrap();
+            "id:docs-menu-panel"
+        } else {
+            let layout = |selector| app.screen().layout(selector).unwrap().unwrap().bounds;
+            let header = layout("id:docs-header");
+            let title = layout("role:navigation[Getting Started] >> text:Getting Started");
+            assert!(title.origin.y - header.bottom() <= px(24.));
+            "id:docs-header"
+        };
+        app.press(&format!("{nav} >> role:button[Home]")).unwrap();
+        app.wait_for("id:drawer-docs-scroll").unwrap();
+        assert_eq!(app.browser().url(), Some("https://foundation.test/"));
+    }
+}
+
+#[test]
+fn create_export_closes_when_navigating_through_blocks() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1280.0), px(900.0));
+    config.environment.os = Os::Web;
+    config.environment.reduce_motion = true;
+    let mut app = Headless::start_at_page(config, "https://foundation.test/blocks/signup").unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:blocks-gallery").unwrap();
+    app.press("role:button[Create]").unwrap();
+    app.wait_for("id:create-scroll").unwrap();
+    app.press("role:button[Get code]").unwrap();
+    app.wait_for("role:dialog[Get code]").unwrap();
+    app.browser().go(-2).unwrap();
+    app.wait_for("id:blocks-gallery").unwrap();
+    app.press("role:button[Create]").unwrap();
+    app.wait_for("id:create-scroll").unwrap();
+    assert!(!app.shows("role:dialog[Get code]"));
 }

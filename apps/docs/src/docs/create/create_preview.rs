@@ -30,13 +30,14 @@ pub(super) fn resizable_textarea(
         Painter::new()
     };
     let grip = if dark {
-        grip.fill_style(rgb(0x0d0d0d))
+        grip.fill_style(nsh_base::theme().background.dark)
             .fill_svg(GRIP)
             .translate(px(0.0), px(1.0))
-            .fill_style(rgb(0xa6a6a6))
+            .fill_style(nsh_base::theme().muted_foreground.dark)
             .fill_svg(GRIP)
     } else {
-        grip.fill_style(rgb(0x666666)).fill_svg(GRIP)
+        grip.fill_style(nsh_base::theme().muted_foreground.light)
+            .fill_svg(GRIP)
     };
     let adjust = move |delta: f32| height.set((measured_height.get() + delta).max(min_height));
     let keys = KeyCapture::keys(
@@ -245,7 +246,7 @@ pub(super) fn contribution_history(
                                         .w_full()
                                         .text_center()
                                         .text_xs()
-                                        .text_color(rgb(0x666666))
+                                        .text_color(nsh_base::theme().muted_foreground)
                                         .when(nova_default, |label| label.translate_y(px(2.0))),
                                 )
                         }),

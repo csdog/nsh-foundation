@@ -75,7 +75,7 @@ pub fn preview() -> impl IntoElement {
                 )
                 .actions(AttachmentActions::new().child(AttachmentAction::with_icon(
                     "Cancel upload",
-                    icon(Lucide::X).size(px(14.0)),
+                    icon(Lucide::X).size(px(12.0)),
                     move || uploading.set(false),
                 )))
         }))
@@ -89,7 +89,7 @@ pub fn preview() -> impl IntoElement {
                 )
                 .actions(AttachmentActions::new().child(AttachmentAction::with_icon(
                     "Remove message-renderer.tsx",
-                    icon(Lucide::X).size(px(14.0)),
+                    icon(Lucide::X).size(px(12.0)),
                     move || document.set(false),
                 )))
         }))

@@ -1,5 +1,6 @@
 use components::attachment::*;
 use nsh_base::{dialog, theme};
+use nsh_core::element::palette;
 use nsh_core::{element::set_clipboard_text, prelude::*};
 use nsh_icon::icon;
 use nsh_icon_lucide::Lucide;
@@ -25,7 +26,7 @@ pub fn preview() -> impl IntoElement {
                             }
                         });
                     }))
-                    .child(AttachmentAction::with_icon("Remove research-summary.pdf", icon(Lucide::X).size(px(14.0)), move || {
+                    .child(AttachmentAction::with_icon("Remove research-summary.pdf", icon(Lucide::X).size(px(12.0)), move || {
                         visible.set(false);
                         copied.set(false);
                     })))
@@ -36,7 +37,7 @@ pub fn preview() -> impl IntoElement {
                 .label("research-summary.pdf")
                 .animation(ModalAnimation::Fade)
                 .on_cancel(move || open.set(false))
-                .child(view().absolute().inset_0().bg(hsla(0.0, 0.0, 0.0, 0.30))
+                .child(view().absolute().inset_0().bg(palette::BLACK.opacity(0.30))
                     .backdrop_blur(px(8.0)).on_press(move || open.set(false)))
                 .child(view().absolute().inset_0().items_center().justify_center().pointer_events(PointerEvents::BoxNone)
                     .child(view().w(move || px((window().width.0 - 32.0).clamp(0.0, 448.0)))

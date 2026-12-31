@@ -2,6 +2,7 @@
 //! New York v4 Dashboard block, distributed under the MIT license.
 //! https://ui.shadcn.com/r/styles/new-york-v4/dashboard-01.json
 
+use nsh_core::element::palette;
 use std::{collections::BTreeMap, sync::LazyLock, time::Duration};
 
 use components::{
@@ -86,11 +87,11 @@ const TREND_UP: &str = "M3 17l6-6 4 4 8-8M14 7h7v7";
 const TREND_DOWN: &str = "M3 7l6 6 4-4 8 8M14 17h7v-7";
 
 fn sidebar_tint() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xfafafa), rgb(0x171717))
+    crate::gallery_colors::sidebar()
 }
 
 fn paper() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xffffff), rgb(0x171717))
+    nsh_base::theme().card
 }
 
 fn card_style(style: StyleRefinement) -> StyleRefinement {
@@ -279,13 +280,10 @@ fn statistics(
             view()
                 .style_with(card_style)
                 .rounded(px(14.0))
-                .border_color(AdaptiveColor::new(
-                    rgb(0xe5e5e5),
-                    rgb(0xffffff).opacity(0.1),
-                ))
+                .border_color(nsh_base::theme().border)
                 .shadow_xs()
                 .bg_linear_to_t()
-                .gradient_from(AdaptiveColor::rgb(0x000000, 0xe5e5e5).opacity(0.05))
+                .gradient_from(nsh_base::theme().primary.opacity(0.05))
                 .gradient_to(paper())
                 .w(move || px(card_width()))
                 .p(px(24.0))
@@ -438,8 +436,8 @@ fn visitors(
                         .gap_2()
                         .rounded(px(8.0))
                         .border(px(1.0))
-                        .border_color(AdaptiveColor::rgb(0xe5e5e5, 0x424242))
-                        .bg(AdaptiveColor::rgb(0xffffff, 0x212121))
+                        .border_color(nsh_base::theme().input)
+                        .bg(nsh_base::theme().card)
                         .shadow_xs()
                         .focus_visible(|style| {
                             let ring = nsh_base::theme().ring;
@@ -459,7 +457,7 @@ fn visitors(
                             .truncate()
                             .font_family(GEIST)
                             .text_sm()
-                            .text_color(AdaptiveColor::rgb(0x000000, 0xfafafa)),
+                            .text_color(nsh_base::theme().foreground),
                         )
                         .child(
                             icon("m4 6 4 4 4-4", false)
@@ -500,16 +498,16 @@ fn visitors(
                                                 .font_family(GEIST)
                                                 .bg(move || {
                                                     if days() == span {
-                                                        AdaptiveColor::rgb(0xf5f5f5, 0x404040)
+                                                        nsh_base::theme().accent
                                                     } else {
                                                         paper()
                                                     }
                                                 })
                                                 .border_color(move || {
                                                     if days() == span {
-                                                        AdaptiveColor::rgb(0xe5e5e5, 0x5c5c5c)
+                                                        nsh_base::theme().ring
                                                     } else {
-                                                        AdaptiveColor::rgb(0xe5e5e5, 0x3a3a3a)
+                                                        nsh_base::theme().input
                                                     }
                                                 })
                                         })
@@ -539,7 +537,7 @@ fn visitors(
 fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
     let samples = &VISITORS[VISITORS.len() - days..];
     let hovered = signal(None::<u32>);
-    let tone = AdaptiveColor::rgb(0x000000, 0xe5e5e5);
+    let tone = nsh_base::theme().primary;
     let displayed_days = if days == 91 && width >= 900.0 {
         (4..=81).step_by(7).collect::<Vec<_>>()
     } else if days == 8 {
@@ -636,7 +634,7 @@ fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
             grid()
                 .y(Some(vec![0.0, 300.0, 600.0, 900.0, 1200.0]))
                 .stroke_width(px(1.0))
-                .stroke_color(AdaptiveColor::new(rgb(0xf1f1f1), rgb(0x202020))),
+                .stroke_color(nsh_base::theme().muted),
         )
         .child(
             plot_axis()
@@ -649,7 +647,7 @@ fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
                 .label_style(AxisLabelStyle::from(Style::from(
                     StyleRefinement::default()
                         .font_family(GEIST)
-                        .text_color(AdaptiveColor::rgb(0x666666, 0x666666)),
+                        .text_color(nsh_base::theme().muted_foreground),
                 ))),
         )
         .children(bands)
@@ -832,13 +830,16 @@ fn document_tabs(
                         .border(px(1.0))
                         .border_color(move || {
                             if active() {
-                                AdaptiveColor::new(AdaptiveColor::TRANSPARENT.light, rgb(0x4e4e4e))
+                                AdaptiveColor::new(
+                                    AdaptiveColor::TRANSPARENT.light,
+                                    palette::NEUTRAL.shade(600),
+                                )
                             } else {
                                 AdaptiveColor::TRANSPARENT
                             }
                         })
                         .style_when(active, |style| {
-                            style.bg(AdaptiveColor::rgb(0xffffff, 0x2f2f2f)).shadow_xs()
+                            style.bg(nsh_base::theme().popover).shadow_xs()
                         })
                         .focus_visible(|style| style.ring(px(2.0)).ring_color(border()))
                         .child(
@@ -1075,7 +1076,7 @@ fn document_table(state: Dashboard) -> DataTable<Value> {
     .selection_column(1, 24.0)
     .selection_inset(8.0)
     .selection_checkbox(Checkbox::outline)
-    .header_background(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626)))
+    .header_background(nsh_base::theme().muted)
     .overlay_row_dividers()
     .row_height(53.0)
 }
@@ -1096,11 +1097,17 @@ fn document_number(state: Dashboard, row: &Value, name: &'static str, label: &'s
             .label(label)
             .value(value)
             .style_with(document_number_style)
-            .hover(|style| style.bg(AdaptiveColor::new(rgba(0xe5e5e54d), rgba(0xffffff0b))))
+            .hover(|style| {
+                style.bg(AdaptiveColor::new(
+                    palette::NEUTRAL.shade(200).opacity(0.30),
+                    palette::WHITE.opacity(11.0 / 255.0),
+                ))
+            })
             .focus_visible(|style| {
-                document_control_focus(
-                    style.bg(AdaptiveColor::new(rgb(0xffffff), rgba(0xffffff0b))),
-                )
+                document_control_focus(style.bg(AdaptiveColor::new(
+                    palette::WHITE,
+                    palette::WHITE.opacity(11.0 / 255.0),
+                )))
             })
             .on_change(move |text: &str| {
                 let text = text.to_owned();
@@ -1218,15 +1225,18 @@ fn document_reviewer_style(style: StyleRefinement) -> StyleRefinement {
         .rounded(px(8.0))
         .border(px(1.0))
         .border_color(document_reviewer_border())
-        .bg(AdaptiveColor::new(rgba(0x00000000), rgba(0xffffff0b)))
+        .bg(AdaptiveColor::new(
+            transparent_black(),
+            palette::WHITE.opacity(11.0 / 255.0),
+        ))
 }
 
 fn document_reviewer_border() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xe5e5e5), rgba(0xffffff26))
+    nsh_base::theme().input
 }
 
 fn document_control_focus(style: StyleRefinement) -> StyleRefinement {
-    let ring = AdaptiveColor::new(rgb(0xa1a1a1), rgb(0x737373));
+    let ring = nsh_base::theme().ring;
     style
         .border_color(ring)
         .ring(px(3.0))
@@ -1361,10 +1371,7 @@ fn anchored_document_menu(trigger: View) -> AnyElement {
                                                     .font_family(GEIST)
                                                     .text_sm()
                                                     .text_color(if destructive {
-                                                        AdaptiveColor::new(
-                                                            rgb(0xe7000b),
-                                                            rgb(0xff6467),
-                                                        )
+                                                        nsh_base::theme().destructive
                                                     } else {
                                                         foreground()
                                                     }),
@@ -1391,7 +1398,10 @@ fn document_menu_style(style: StyleRefinement) -> StyleRefinement {
 fn document_outline(style: StyleRefinement) -> StyleRefinement {
     style
         .border_color(document_reviewer_border())
-        .bg(AdaptiveColor::new(rgb(0xffffff), rgba(0xffffff0b)))
+        .bg(AdaptiveColor::new(
+            palette::WHITE,
+            palette::WHITE.opacity(11.0 / 255.0),
+        ))
         .shadow_xs()
 }
 
@@ -1435,7 +1445,7 @@ fn table_tag(row: &Value, key: &str) -> View {
                     )),
             )
             .size(px(12.0))
-            .text_color(AdaptiveColor::rgb(0x00c950, 0x05df72))
+            .text_color(AdaptiveColor::new(palette::GREEN.shade(500), palette::GREEN.shade(400)))
         } else {
             block_icon(
                 "M12 6v-3M16.25 7.75l2.15-2.15M18 12h3M16.25 16.25l2.15 2.15M12 18v3M7.75 16.25 5.6 18.4M6 12H3M7.75 7.75 5.6 5.6",
@@ -1453,10 +1463,7 @@ fn table_tag(row: &Value, key: &str) -> View {
         .gap_1()
         .rounded_full()
         .border(px(1.0))
-        .border_color(AdaptiveColor::new(
-            rgb(0xe5e5e5),
-            rgb(0xffffff).opacity(0.1),
-        ))
+        .border_color(nsh_base::theme().border)
         .child(status)
         .child(
             text(label.to_owned())

@@ -85,7 +85,7 @@ pub(crate) fn delivery(status: Signal<Option<SharedString>>) -> impl IntoElement
 fn delivery_trigger_style(style: StyleRefinement) -> StyleRefinement {
     style
         .bg(theme().secondary)
-        .border_color(hsla(0.0, 0.0, 0.0, 0.0))
+        .border_color(transparent_black())
 }
 
 fn delivery_trigger_text_style(style: StyleRefinement) -> StyleRefinement {
@@ -96,9 +96,7 @@ fn delivery_trigger_text_style(style: StyleRefinement) -> StyleRefinement {
 }
 
 fn delivery_cancel_style(style: StyleRefinement) -> StyleRefinement {
-    style
-        .bg(hsla(0.0, 0.0, 0.0, 0.0))
-        .border_color(theme().border)
+    style.bg(transparent_black()).border_color(theme().border)
 }
 
 fn delivery_choices(selection: Signal<usize>) -> impl IntoElement {

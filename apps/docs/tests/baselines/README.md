@@ -464,6 +464,25 @@ the original rounded frame interiors. The report records the inputs, hashes
 and pixel rectangles. NSH captures are used only for comparison. The page
 summary lists both errors and uses the original for strict acceptance.
 
+### Relay new chat on Web
+
+Freeze the signed-out English ChatGPT home before editing Relay. Use a clean
+Chromium context in light mode at 1×. Save the full 1440×900 viewport as
+`chatgpt-desktop.png`, then resize to 390×844 and save `chatgpt-mobile.png`.
+Keep the original PNGs for the review because the welcome copy can rotate.
+Compare the same pair to each build with the same browser.
+
+```sh
+python -B scripts/ui-baseline/relay.py --site dist/nsh-foundation \
+  --reference /tmp/relay-reference --output /tmp/relay-review
+```
+
+The report includes the reference hashes, prompt geometry, exact RGB
+difference and the standard UI gate. The command exits nonzero for any
+pixel mismatch. Keep Relay branding, chat history and local actions in
+the full comparison. Record their differences separately from layout
+regressions. Keep this review separate from NSH regression baselines.
+
 ## Standalone Web overlay interactions
 
 Run this optional review from a disposable checkout. Package the overlay
@@ -605,6 +624,22 @@ After approving both grouped `android/slider/slider-touch-dragged-phone-{light,d
 
 The collector and contact proof come from source `fb25dcbb545b6288468d840db88e45c4fccf1ce2`, baseline pin `cd91dc6afc8837f79c4b0e278f8abf8019f00905`, and [the diagnostic artifact](https://github.com/csdog/nsh-foundation/actions/runs/47091068815/artifacts/15711502336), SHA-256 `dce6ce3d21428197b05bf294f1169c9fd9fd8a7fe48ff3d2d69709bdcf93bdda`. Its two independent passes each observed tick 90 while the same native contact was down and confirmed tick 90 after release. The artifact provides provenance for the collector and leaves baseline approval to the normal review process.
 
+### Automated static checks
+
+PR and daily jobs pin one approved tree for the entire matrix. Component
+sources and examples select their owning component on every covered platform.
+Shared and unclassified runtime changes select the full matrix. The daily
+run starts at 18:23 UTC. Inspect the fixtures and pages jobs separately.
+Use the dedicated Android Slider dispatch for its managed contact proof.
+Page review against upstream and animation verification retain their own
+workflows. Automatic checks have no baseline write permission.
+
+Keep the previous PNG for every missing proof, inconsistent repeat, unexpected
+crop or unresolved color change. Review both appearances against the matching
+upstream state. Use a scoped publish label only for the approved component
+after checking the reviewed revision. Never treat verification failure as a
+request to publish. Verify the approved commit on every updated platform.
+
 ### Full Web baseline migrations
 
 Run a Web review with case `*` on the PR and inspect every candidate before
@@ -617,3 +652,30 @@ source revision, baseline revision and repeat capture before staging any image.
 After publishing, the workflow runs Web verification against the published SHA.
 For manual recovery use publish on main with platform web and component
 `all-components` only after reviewing the complete commit.
+
+### Sliding Drawer in Blocks
+
+Open `/blocks/chatgpt` in a clean browser. The only retained input from the
+phone reference is layout geometry. Use the synthetic conversation titles,
+messages and profile in `apps/docs/src/blocks/chatgpt.rs`. Never check in the
+source screenshot, personal identifiers, keyboard predictions or live chats.
+System bars and the keyboard belong to the OS and are excluded from this
+app-only fixture.
+
+```sh
+python -B scripts/ui-baseline/chatgpt.py --site dist/nsh-foundation \
+  --output /tmp/chatgpt-review
+```
+
+The viewport is 392 × 853 CSS pixels at 1.5×. The page should keep its
+full width as it moves 302 points to the right. Check both left corners,
+the shadow, the pinned group, the active conversation and the floating
+new-chat action. Enter via Blocks and use the header Theme button for dark mode.
+Browser color scheme emulation alone can leave NSH in light mode. Verify
+brightness in both drawer states before checking repeat captures.
+The script checks repeat captures from independent browser
+launches and exercises search, selection and new chat. For a subsequent
+comparison, add `--reference <approved-directory>` containing the reviewed
+`drawer-{light,dark}.png` and `closed-{light,dark}.png` files. Keep the
+output separate from the reference. Only promote reviewed images through
+the baseline workflow.

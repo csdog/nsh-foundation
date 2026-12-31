@@ -634,7 +634,7 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         command_runner(command, **options)
 
 
-def compare(reference, actual, destination, *, exact=False):
+def compare(reference, actual, destination, *, exact=False, reference_label=None):
     with Image.open(reference) as before, Image.open(actual) as after:
         before, after = before.convert("RGB"), after.convert("RGB")
     # Compare only real pixels. Padding in the report never contributes to the gate.
@@ -663,7 +663,7 @@ def compare(reference, actual, destination, *, exact=False):
     font = ImageFont.load_default(size=14)
     dx, dy = after.width - before.width, after.height - before.height
     for i, (title, image) in enumerate((
-        ("Repeat" if exact else "Baseline", before), ("Actual", after), ("Diff", delta)
+        (reference_label or ("Repeat" if exact else "Baseline"), before), ("Actual", after), ("Diff", delta)
     )):
         x = gap + i * (column + gap)
         size = f"{image.width} x {image.height} px" if i < 2 else f"W {dx:+d}  H {dy:+d} px"
@@ -1324,12 +1324,12 @@ def main():
         selected = [case for case in all_cases if any(fnmatch(case.name, pattern) for pattern in args.case)]
     elif args.platform == "web":
         selected = [case for case in all_cases
-                    if args.mode == "list" or args.component or case.required or has_baseline(case)]
+                    if (args.mode == "list" and not baseline_commit) or args.component or case.required or has_baseline(case)]
     else:
         defaults = PLAN["native_defaults"] + (PLAN["mobile_defaults"] if mobile else [])
         component_cases = {fixture["name"] for fixture in PLAN["alignment_cases"]} if args.component else set()
         selected = [case for case in all_cases if case.name in defaults or case.name in component_cases or (
-            case.component in alignment and (args.mode == "list" or args.component or has_baseline(case))) or (
+            case.component in alignment and ((args.mode == "list" and not baseline_commit) or args.component or has_baseline(case))) or (
             case.name in standalone_states(args.platform) and has_baseline(case))]
     if args.component:
         selected = [case for case in selected if case.component == args.component]
@@ -1344,7 +1344,12 @@ def main():
     if not selected and (args.mode != "list" or not args.component):
         parser.error("No cases match the selection")
     if args.mode == "list":
-        print(json.dumps([{"name": case.name, "component": case.component, "variant": case.variant,
+        def scope(case):
+            if native:
+                return "fixtures" if case.state in standalone_states(args.platform) or case.state == "select-invalid" else "pages"
+            return "pages" if case.full_page else "fixtures"
+
+        print(json.dumps([{"name": case.name, "component": case.component, "variant": case.variant, "scope": scope(case),
                            "state": case.screenshot_state, "platform": args.platform, "profiles": profiles,
                            "themes": themes, "required": case.required} for case in selected], indent=2))
         return 0

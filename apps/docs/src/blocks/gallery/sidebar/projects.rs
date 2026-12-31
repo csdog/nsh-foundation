@@ -6,6 +6,7 @@ use components::dropdown_menu::{
     dropdown_menu_separator,
 };
 use nsh_base::{CalendarEntry, CalendarItemKind, calendar};
+use nsh_core::element::palette;
 use nsh_core::{
     AccessibilityCurrent, Checked, element::LayoutDirection, keyboard::KeyCapture,
     keymap::Keystroke, prelude::*,
@@ -19,7 +20,7 @@ use super::{
 use crate::blocks::gallery::{GEIST, muted, toolbar_icon};
 
 const PROJECT: &str = "Project Management & Task Tracking";
-const BLUE: u32 = 0x1847e6;
+
 const PLUS: &str = "M12 5v14M5 12h14";
 const TEAM_COMMAND: &str =
     "M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3";
@@ -132,8 +133,11 @@ fn teams(projects: Projects) -> DropdownMenu {
                 .rounded(px(6.0))
                 .items_center()
                 .justify_center()
-                .bg(AdaptiveColor::new(rgb(0x171717), rgb(BLUE)))
-                .text_color(rgb(0xffffff))
+                .bg(AdaptiveColor::new(
+                    palette::NEUTRAL.shade(900),
+                    palette::BLUE.shade(700),
+                ))
+                .text_color(palette::WHITE)
                 .child(dynamic(move || {
                     toolbar_icon(if team.get() == 1 {
                         TEAM_WAVE
@@ -375,9 +379,9 @@ fn calendar_panel(agenda: bool) -> View {
     // The example uses the same fixed civil date as the visual reference.
     let initial = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap_or_default();
     let selected = if agenda {
-        "items-center justify-center rounded-lg text-sm aria-selected:bg-[#171717] dark:aria-selected:bg-[#1447e6] aria-selected:text-white focus-visible:ring-2 data-outside:text-muted-foreground"
+        "items-center justify-center rounded-lg text-sm aria-selected:bg-neutral-900 dark:aria-selected:bg-blue-700 aria-selected:text-white focus-visible:ring-2 data-outside:text-muted-foreground"
     } else {
-        "items-center justify-center rounded-lg text-sm aria-selected:bg-[#1847e6] aria-selected:text-white focus-visible:ring-2 data-outside:text-muted-foreground"
+        "items-center justify-center rounded-lg text-sm aria-selected:bg-blue-700 aria-selected:text-white focus-visible:ring-2 data-outside:text-muted-foreground"
     };
     view()
         .test_id("blocks-projects-calendar")
@@ -463,9 +467,9 @@ fn calendar_group(
 ) -> View {
     let open = move || projects.calendar_groups.get()[group];
     let checked_color = if agenda {
-        AdaptiveColor::new(rgb(0x171717), rgb(0x1447e6))
+        AdaptiveColor::new(palette::NEUTRAL.shade(900), palette::BLUE.shade(700))
     } else {
-        rgb(BLUE).into()
+        palette::BLUE.shade(700).into()
     };
     view()
         .px_2()
@@ -505,7 +509,7 @@ fn calendar_group(
                                     .border_color(border())
                                     .items_center()
                                     .justify_center()
-                                    .text_color(rgb(0xffffff))
+                                    .text_color(palette::WHITE)
                                     .style_when(checked, move |style| {
                                         style.bg(checked_color).border_color(checked_color)
                                     })
@@ -690,7 +694,7 @@ fn project_content(
                     tile.w_full()
                         .max_w(px(768.0))
                         .rounded(px(14.0))
-                        .bg(AdaptiveColor::new(rgb(0xfafafa), rgb(0x181818)))
+                        .bg(crate::gallery_colors::placeholder())
                 }),
             ))
             .into_element()
@@ -835,7 +839,7 @@ pub(in crate::blocks::gallery) fn preview(
                 .child(
                     view()
                         .flex_1()
-                        .bg(rgb(0x000000).opacity(0.5))
+                        .bg(palette::BLACK.opacity(0.5))
                         .on_press(move || projects.sidebar.close_compact())
                         .accessibility_elements_hidden(true),
                 )

@@ -18,6 +18,7 @@ mod blocks;
 mod demo_source;
 mod docs;
 mod examples;
+mod gallery_colors;
 pub mod native_examples;
 mod native_variants;
 mod tsx_examples;

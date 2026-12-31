@@ -2,8 +2,6 @@ use super::{Button, ButtonVariant, GEIST, background, border, muted, toolbar_ico
 use components::input::input;
 use nsh_core::{AutoFill, ResizeMode, SvgPaint, element::StyleRefinement, prelude::*};
 
-const AUTH_INK: AdaptiveColor = AdaptiveColor::rgb(0x000000, 0xfafafa);
-
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum AuthExample {
     LoginCard,
@@ -52,9 +50,9 @@ impl AuthExample {
                 .items_center()
                 .justify_center()
                 .p(padding)
-                .bg(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626)))
+                .bg(nsh_base::theme().secondary)
                 .font_family(GEIST)
-                .text_color(AUTH_INK)
+                .text_color(crate::gallery_colors::ink())
                 .child(
                     view()
                         .w_full()
@@ -89,12 +87,12 @@ impl AuthExample {
                 .justify_center()
                 .p(padding)
                 .bg(if muted_card {
-                    AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626))
+                    nsh_base::theme().secondary
                 } else {
                     background()
                 })
                 .font_family(GEIST)
-                .text_color(AUTH_INK)
+                .text_color(crate::gallery_colors::ink())
                 .child(
                     view()
                         .w_full()
@@ -112,7 +110,7 @@ impl AuthExample {
                 .justify_center()
                 .px(padding)
                 .bg(background())
-                .text_color(AUTH_INK)
+                .text_color(crate::gallery_colors::ink())
                 .child(form);
         }
 
@@ -121,7 +119,7 @@ impl AuthExample {
             .flex_row()
             .bg(background())
             .font_family(GEIST)
-            .text_color(AUTH_INK)
+            .text_color(crate::gallery_colors::ink())
             .child(
                 view()
                     .flex_1()
@@ -170,7 +168,7 @@ fn terms(status: Signal<&'static str>) -> View {
             .role(AccessibilityRole::Button)
             .label(label)
             .focusable(true)
-            .focus_visible(|style| style.text_color(AUTH_INK))
+            .focus_visible(|style| style.text_color(crate::gallery_colors::ink()))
             .on_press(move || status.set(message))
     };
     // Geist's 14px text sits one pixel low in NSH's odd 21px line box.
@@ -203,8 +201,8 @@ fn brand() -> View {
                 .rounded(px(6.0))
                 .items_center()
                 .justify_center()
-                .bg(AdaptiveColor::rgb(0x000000, 0xe5e5e5))
-                .text_color(AdaptiveColor::new(rgb(0xfafafa), rgb(0x171717)))
+                .bg(crate::gallery_colors::action())
+                .text_color(nsh_base::theme().primary_foreground)
                 .child(toolbar_icon(BRAND_MARK)),
         )
         .child(
@@ -249,22 +247,25 @@ fn card_surface(style: StyleRefinement) -> StyleRefinement {
     style
         .rounded(px(14.0))
         .border(px(1.0))
-        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x2e2e2e)))
-        .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x171717)))
+        .border_color(nsh_base::theme().border)
+        .bg(nsh_base::theme().card)
         .shadow_sm()
         .font_family(GEIST)
-        .text_color(AUTH_INK)
+        .text_color(crate::gallery_colors::ink())
 }
 
 fn control_style(style: StyleRefinement) -> StyleRefinement {
     // The dark input token is white at 15% opacity. Its 30% fill
     // blends with either the card or the page beneath the control.
-    let dark_border = rgb(0xffffff).opacity(0.15);
+    let colors = nsh_base::theme();
     style
         .h(px(36.0))
         .rounded(px(8.0))
-        .bg(AdaptiveColor::new(rgb(0xffffff), dark_border.opacity(0.3)))
-        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), dark_border))
+        .bg(AdaptiveColor::new(
+            colors.background.light,
+            colors.input.dark.opacity(0.3),
+        ))
+        .border_color(colors.input)
         .shadow_xs()
 }
 
@@ -401,7 +402,7 @@ fn form(
                             .font_family(GEIST)
                             .text_size(move || px(if mobile() { 16.0 } else { 14.0 }))
                             .placeholder_color(muted())
-                            .text_color(AUTH_INK)
+                            .text_color(crate::gallery_colors::ink())
                     }),
             )
     };
@@ -431,8 +432,8 @@ fn form(
         .style_with(|style| {
             style
                 .h(px(36.0))
-                .bg(AdaptiveColor::new(rgb(0x000000), rgb(0xe5e5e5)))
-                .text_color(AdaptiveColor::rgb(0xfafafa, 0x171717))
+                .bg(crate::gallery_colors::action())
+                .text_color(nsh_base::theme().primary_foreground)
         })
         .on_press(submit);
     let provider_button = Button::new(match (signup, split) {
@@ -444,7 +445,7 @@ fn form(
     .variant(ButtonVariant::Outline)
     .radius(8.0)
     .style_with(control_style)
-    .style_with(|style| style.text_color(AUTH_INK));
+    .style_with(|style| style.text_color(crate::gallery_colors::ink()));
     let provider_button = if split {
         provider_button.icon_start(github_mark())
     } else {
@@ -489,7 +490,11 @@ fn form(
                         .size(px(16.0))
                         .accessibility_elements_hidden(true),
                     )
-                    .style_with(|style| control_style(style).flex_1().text_color(AUTH_INK))
+                    .style_with(|style| {
+                        control_style(style)
+                            .flex_1()
+                            .text_color(crate::gallery_colors::ink())
+                    })
                     .on_press(move || {
                         status.set(match provider {
                             "Apple" => "This preview does not connect to Apple.",
@@ -638,7 +643,8 @@ fn form(
                             .size(px(16.0)),
                         )
                         .style_with(move |style| {
-                            let style = control_style(style).text_color(AUTH_INK);
+                            let style =
+                                control_style(style).text_color(crate::gallery_colors::ink());
                             if row { style.flex_1() } else { style }
                         })
                         .on_press(move || status.set(message))

@@ -14,6 +14,7 @@ use nsh_base::{
     CalendarEntry, CalendarItemKind, SliderValue, calendar, checkbox, menu, menu_item, radio,
     radio_group, slider, switch, tab, tabs,
 };
+use nsh_core::element::palette;
 use nsh_core::file_dialog::FileFilter;
 use nsh_core::{
     Checked, LiveRegion, SvgPaint,
@@ -261,7 +262,7 @@ impl Finance<'_, '_> {
         let fill = if style.dark {
             border.opacity(0.3)
         } else {
-            hsla(0.0, 0.0, 0.0, 0.0)
+            transparent_black()
         };
         let ring = style.color(style.palette.ring);
         nsh_core::element::input()
@@ -293,7 +294,7 @@ impl Finance<'_, '_> {
         let style = self.0;
         let border = style.color(style.palette.input);
         let ring = style.color(style.palette.ring);
-        let transparent = hsla(0.0, 0.0, 0.0, 0.0);
+        let transparent = transparent_black();
         let fill = if style.dark {
             border.opacity(0.3)
         } else {
@@ -505,7 +506,7 @@ impl Finance<'_, '_> {
                         view()
                             .size(px(194.0))
                             .rounded(px(14.0))
-                            .bg(rgb(0xffffff))
+                            .bg(palette::WHITE)
                             .border(px(1.0))
                             .border_color(border)
                             .items_center()
@@ -518,7 +519,7 @@ impl Finance<'_, '_> {
                                         .fill_svg(DEMO_QR),
                                 )
                                 .size(px(160.0))
-                                .text_color(rgb(0x000000))
+                                .text_color(palette::BLACK)
                                 .accessibility_elements_hidden(true),
                             ),
                     ),
@@ -818,7 +819,7 @@ impl Finance<'_, '_> {
         let muted_surface = style.color(style.palette.muted);
         let footer = muted_surface.opacity(0.5);
         let radius = style.button_radius;
-        let clear = hsla(0.0, 0.0, 0.0, 0.0);
+        let clear = transparent_black();
         let nova_default = style.specimen.uses_card_ring && scale == 1.0;
         let footer_text_inset = px(if nova_default { 2.0 } else { 0.0 });
         let save_edge = if nova_default {
@@ -1135,7 +1136,7 @@ impl Finance<'_, '_> {
         let rail_class = format!("h-1 rounded-full bg-[{}]", muted.to_hex());
         let range_class = format!("rounded-full bg-[{}]", primary.to_hex());
         let thumb_class = format!(
-            "size-3 rounded-full border border-[{}] bg-[#ffffff] focus-visible:ring-2 focus-visible:ring-[{}] disabled:opacity-50",
+            "size-3 rounded-full border border-[{}] bg-white focus-visible:ring-2 focus-visible:ring-[{}] disabled:opacity-50",
             primary.opacity(0.35).to_hex(),
             ring.to_hex(),
         );
@@ -1520,7 +1521,7 @@ impl Finance<'_, '_> {
         let active_border = if style.dark {
             input
         } else {
-            hsla(0.0, 0.0, 0.0, 0.0)
+            transparent_black()
         };
 
         self.shell("create-faq-card", 375.0, 435.0)
@@ -1557,7 +1558,7 @@ impl Finance<'_, '_> {
                                     .flex_1()
                                     .h(px(25.0))
                                     .border(px(1.0))
-                                    .border_color(hsla(0.0, 0.0, 0.0, 0.0))
+                                    .border_color(transparent_black())
                                     .rounded(tab_radius)
                                     .items_center()
                                     .justify_center()
@@ -1948,7 +1949,7 @@ impl Finance<'_, '_> {
         let footer = style.color(style.palette.muted).opacity(0.5);
         let button_edge = style.color(style.palette.card).blend(footer);
         let baseline = px(-scale);
-        let transparent = hsla(0.0, 0.0, 0.0, 0.0);
+        let transparent = transparent_black();
         let fill = if style.dark {
             border.opacity(0.3)
         } else {
@@ -2363,7 +2364,7 @@ impl Finance<'_, '_> {
         let button_edge = if nova_default {
             style.color(style.palette.card).blend(footer)
         } else {
-            hsla(0.0, 0.0, 0.0, 0.0)
+            transparent_black()
         };
         let label = |name| {
             text(name)
@@ -2707,7 +2708,7 @@ impl Finance<'_, '_> {
         let fill = if style.dark {
             border.opacity(0.3)
         } else {
-            hsla(0.0, 0.0, 0.0, 0.0)
+            transparent_black()
         };
         let radius = style.button_radius;
         let height = px(style.specimen.button_height);
@@ -3091,7 +3092,7 @@ impl Finance<'_, '_> {
         let input_border = style.color(style.palette.input);
         let muted = style.color(style.palette.muted);
         let ring = style.color(style.palette.ring);
-        let transparent = hsla(0.0, 0.0, 0.0, 0.0);
+        let transparent = transparent_black();
         let nova_default = style.specimen.uses_card_ring && scale == 1.0;
         let text_baseline = px(if nova_default { -1.0 } else { 0.0 });
         let footer = muted.opacity(0.5);
@@ -3880,7 +3881,7 @@ impl Finance<'_, '_> {
                                             .indicator_class(format!("h-1 rounded-full bg-[{}]", muted.to_hex()))
                                             .range_class(format!("rounded-full bg-[{}]", primary.to_hex()))
                                             .thumb_class(format!(
-                                                "size-3 rounded-full border border-[{}] bg-[#ffffff] focus-visible:ring-2 focus-visible:ring-[{}]",
+                                                "size-3 rounded-full border border-[{}] bg-white focus-visible:ring-2 focus-visible:ring-[{}]",
                                                 primary.opacity(0.35).to_hex(),
                                                 ring.to_hex(),
                                             )),
@@ -4134,7 +4135,7 @@ impl Finance<'_, '_> {
         let edge_color = if nova_default {
             style.color(style.palette.card).blend(footer)
         } else {
-            hsla(0.0, 0.0, 0.0, 0.0)
+            transparent_black()
         };
         let button_text_inset = px(if nova_default { 2.0 } else { 0.0 });
         let inline = px(if style.direction == LayoutDirection::Rtl {
@@ -4268,7 +4269,7 @@ impl Finance<'_, '_> {
         let fill = if style.dark {
             input.opacity(0.3)
         } else {
-            hsla(0.0, 0.0, 0.0, 0.0)
+            transparent_black()
         };
         let save = style.button("Save Preferences");
         let save = if nova_default {

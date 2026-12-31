@@ -5,6 +5,18 @@ use crate::{
 
 pub(crate) mod charts;
 mod create;
+
+// Create and Typeset share shadcn's always-dark control surface. Its two
+// appearances are intentionally distinct from the page and preview themes.
+mod controls {
+    use nsh_core::prelude::AdaptiveColor;
+    pub(super) const PANEL: AdaptiveColor = AdaptiveColor::rgb(0x2e2e2e, 0x161616);
+    pub(super) const BORDER: AdaptiveColor = AdaptiveColor::rgb(0x424242, 0x2c2c2c);
+    pub(super) const FOOTER: AdaptiveColor = AdaptiveColor::rgb(0x292929, 0x1d1d1d);
+    pub(super) const DIVIDER: AdaptiveColor = AdaptiveColor::rgb(0x3f3f3f, 0x343434);
+    pub(super) const BUTTON_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x494949, 0x3f3f3f);
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod desktop;
 mod install;
@@ -59,6 +71,7 @@ pub(crate) enum DocsPage {
     Drawer,
     Blocks(BlocksCategory),
     Relay,
+    ChatApp,
     Charts(charts::Category),
     ChartPreview(charts::Preview),
     Typeset,
@@ -158,6 +171,7 @@ impl DocsPage {
             Self::Blocks(BlocksCategory::Sidebar) => return BLOCKS_SIDEBAR_PATH,
             Self::Blocks(BlocksCategory::Login) => return BLOCKS_LOGIN_PATH,
             Self::Blocks(BlocksCategory::Signup) => return BLOCKS_SIGNUP_PATH,
+            Self::ChatApp => return BLOCKS_CHATGPT_PATH,
             Self::Relay => return BLOCKS_RELAY_PATH,
             Self::Charts(category) => return category.path(),
             Self::ChartPreview(preview) => return preview.category.path(),
@@ -179,6 +193,7 @@ impl DocsPage {
             BLOCKS_SIDEBAR_PATH => Some(Self::Blocks(BlocksCategory::Sidebar)),
             BLOCKS_LOGIN_PATH => Some(Self::Blocks(BlocksCategory::Login)),
             BLOCKS_SIGNUP_PATH => Some(Self::Blocks(BlocksCategory::Signup)),
+            BLOCKS_CHATGPT_PATH => Some(Self::ChatApp),
             BLOCKS_RELAY_PATH => Some(Self::Relay),
             path if CHART_ROUTES.contains(&path) => {
                 charts::Category::from_path(path).map(Self::Charts)
@@ -359,15 +374,12 @@ include!(concat!(env!("OUT_DIR"), "/articles.rs"));
 fn designer_background(
     style: nsh_core::element::StyleRefinement,
 ) -> nsh_core::element::StyleRefinement {
-    let background = AdaptiveColor::new(rgb(0xffffff), rgb(0x0a0a0a));
+    let background = theme().background;
     style
         .bg(background)
         .bg_linear_to_b()
         .gradient_from(background)
-        .gradient_to(AdaptiveColor::new(
-            rgb(0xf8f8f8).opacity(0.4),
-            rgb(0x161616).opacity(0.4),
-        ))
+        .gradient_to(theme().muted.opacity(0.4))
 }
 
 /// The Create workshop is a separate web chunk.
@@ -438,6 +450,12 @@ struct Navigation {
 }
 
 impl Navigation {
+    fn home(self) {
+        self.block_preview.set(None);
+        self.page.set(Some(DocsPage::Drawer));
+        let _ = set_app_url_with("/", nsh_core::url_scheme::HistoryBehavior::Push);
+    }
+
     fn navigate(self, target: DocsPage) {
         use nsh_core::url_scheme::HistoryBehavior;
         let Self {
@@ -547,6 +565,9 @@ struct PreviewFixture {
 
 fn fixture_canvas(name: &'static str, content: impl IntoElement) -> View {
     let bottom = name == "Align";
+    // Match the standalone mobile Accordion canvas without changing article cards.
+    let accordion = use_context::<Navigation>()
+        .is_some_and(|nav| nav.page.get_untracked() == Some(DocsPage::Accordion));
     view()
         .flex_1()
         .min_h(px(0.))
@@ -557,7 +578,8 @@ fn fixture_canvas(name: &'static str, content: impl IntoElement) -> View {
                 .role(AccessibilityRole::Region)
                 .label(name)
                 .flex_shrink_0()
-                .p_6()
+                .when(!accordion, |v| v.p_6())
+                .when(accordion, |v| v.px_4().font_family(GEIST))
                 .items_start()
                 .child(content),
         )
@@ -636,6 +658,18 @@ pub(crate) fn page() -> View {
         block_preview,
     };
     provide_context(navigation);
+    let export = CreateExport {
+        open: signal(false),
+        ready: signal(false),
+    };
+    provide_context(export);
+    // Standalone routes unmount docs_layout but retain the shared header state.
+    effect(move || {
+        if page.get() != Some(DocsPage::Create) {
+            export.open.set(false);
+            export.ready.set(false);
+        }
+    });
     let navigate = move |target| navigation.navigate(target);
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     desktop::install(navigate);
@@ -646,7 +680,10 @@ pub(crate) fn page() -> View {
                 page.get().is_some_and(|page| {
                     !matches!(
                         page,
-                        DocsPage::Blocks(_) | DocsPage::Relay | DocsPage::ChartPreview(_)
+                        DocsPage::Blocks(_)
+                            | DocsPage::Relay
+                            | DocsPage::ChatApp
+                            | DocsPage::ChartPreview(_)
                     )
                 })
             },
@@ -664,7 +701,17 @@ pub(crate) fn page() -> View {
         ))
         .child(when(
             move || page.get() == Some(DocsPage::Relay),
-            move || crate::blocks::page(move || navigate(DocsPage::Drawer), toggle_theme),
+            move || crate::blocks::page(false, move || navigate(DocsPage::Drawer), toggle_theme),
+        ))
+        .child(when(
+            move || page.get() == Some(DocsPage::ChatApp),
+            move || {
+                crate::blocks::page(
+                    true,
+                    move || navigate(DocsPage::Blocks(BlocksCategory::Featured)),
+                    toggle_theme,
+                )
+            },
         ))
         .child(lazy_route(page, true))
 }
@@ -693,16 +740,6 @@ fn docs_layout(
     let non_modal = Drawer::new(signal(false));
     let search_open = signal(false);
     let is_drawer = move || page.get() == Some(DocsPage::Drawer);
-    let is_create = move || page.get() == Some(DocsPage::Create);
-    let open = signal(false);
-    let ready = signal(false);
-    provide_context(CreateExport { open, ready });
-    effect(move || {
-        if !is_create() {
-            open.set(false);
-            ready.set(false);
-        }
-    });
     let is_editorial = move || {
         matches!(
             page.get(),
@@ -737,15 +774,7 @@ fn docs_layout(
             if current == DocsPage::Drawer || COMPONENTS.iter().any(|route| route.0 == current) {
                 article_header(current, navigate, toggle_theme, sections, search_open)
             } else {
-                docs_header(
-                    current,
-                    move || mobile_navigation(current, navigate, |_| None),
-                    || None,
-                    move || navigate(DocsPage::Drawer),
-                    navigate,
-                    toggle_theme,
-                    search_open,
-                )
+                site_header(current, navigate, toggle_theme, search_open)
             }
         }))
         .child(
@@ -4132,6 +4161,23 @@ fn shortcut_key(key: &'static str) -> View {
         )
 }
 
+pub(crate) fn site_header(
+    page: DocsPage,
+    navigate: impl Fn(DocsPage) + Copy + 'static,
+    toggle_theme: impl Fn() + 'static,
+    search_open: Signal<bool>,
+) -> View {
+    docs_header(
+        page,
+        move || mobile_navigation(page, navigate, |_| None),
+        || None,
+        move || navigate(DocsPage::Drawer),
+        navigate,
+        toggle_theme,
+        search_open,
+    )
+}
+
 fn docs_header(
     page: DocsPage,
     mobile_menu: impl Fn() -> AnyElement + Copy + 'static,
@@ -4143,6 +4189,7 @@ fn docs_header(
 ) -> View {
     use crate::examples::toggle_examples::icon;
 
+    let navigation = use_context::<Navigation>().expect("gallery navigation");
     let open_create = move || navigate(DocsPage::Create);
     let export = use_context::<CreateExport>().expect("gallery context");
     let labeled = move || labeled_mobile_header(page);
@@ -4170,18 +4217,11 @@ fn docs_header(
                 .gap_2()
                 .min_w(px(0.0))
                 .child(when(|| !desktop_navigation(), mobile_menu))
-                .child(when(
-                    || window().width.0 >= 560.0,
-                    || {
-                        text("nsh-foundation")
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .truncate()
-                    },
-                ))
                 .child(when(desktop_navigation, move || {
                     view()
                         .flex_row()
                         .gap(px(0.))
+                        .child(nav_item("Home", move || navigation.home()))
                         .child(nav_item("Components", open_components))
                         .child(nav_item("Blocks", move || {
                             navigate(DocsPage::Blocks(BlocksCategory::Featured))
@@ -4321,8 +4361,8 @@ fn docs_header(
                                     .rounded(px(10.0))
                                     .border(px(0.0))
                                     .font_family(charts::CHART_FONT)
-                                    .bg(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
-                                    .text_color(AdaptiveColor::new(rgb(0xfafafa), rgb(0x000000)))
+                                    .bg(theme().primary)
+                                    .text_color(theme().primary_foreground)
                             })
                             .on_press(open_create)
                             .hit_slop(nsh_core::geometry::Edges {
@@ -4438,6 +4478,7 @@ fn mobile_navigation(
     navigate: impl Fn(DocsPage) + Copy + 'static,
     local_sections: impl Fn(Signal<bool>) -> Option<View> + 'static,
 ) -> AnyElement {
+    let navigation = use_context::<Navigation>().expect("gallery navigation");
     let labeled = move || labeled_mobile_header(page);
     docs_menu("Menu", labeled, move |open| {
         view()
@@ -4446,6 +4487,10 @@ fn mobile_navigation(
                     .role(AccessibilityRole::Navigation)
                     .label("Sections")
                     .child(sidebar_title("Sections", SidebarLayout::Mobile))
+                    .child(sidebar_item("Home", SidebarLayout::Mobile, move || {
+                        open.set(false);
+                        navigation.home();
+                    }))
                     .children(
                         [
                             ("Blocks", DocsPage::Blocks(BlocksCategory::Featured)),
@@ -4982,7 +5027,7 @@ fn sidebar(
                 ))
                 .pl(px(26.))
                 .pr_3()
-                .pt(px(64.))
+                .pt_5()
                 .pb_2(),
         )
         .child(
@@ -5005,7 +5050,7 @@ fn sidebar(
                     )
                     .pl(px(26.))
                     .pr_3()
-                    .pt_6()
+                    .pt_3()
                     .pb_5(),
                 ),
         )

@@ -50,9 +50,10 @@ fn actions_and_card_trigger_are_independently_operable() {
     app.press("role:region[States] >> role:button[Cancel upload]")
         .unwrap();
     assert!(!app.shows("design-system.zip"));
+    assert!(app.shows("Upload failed. Try again."));
     app.press("role:button[Retry upload]").unwrap();
     app.wait_for("Uploaded · Sample file").unwrap();
-    assert!(!app.shows("Upload failed · File exceeds 25 MB"));
+    assert!(!app.shows("Upload failed. Try again."));
 }
 
 #[component]

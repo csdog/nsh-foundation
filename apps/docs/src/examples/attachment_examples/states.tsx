@@ -5,8 +5,8 @@ export function Example() {
     ["selected-file.pdf", "idle", "Ready to upload"],
     ["design-system.zip", "uploading", "Uploading · 64%"],
     ["market-research.pdf", "processing", "Processing document"],
-    ["financial-model.xlsx", "error", "Upload failed"],
-    ["uploaded-report.pdf", "done", "Complete"],
+    ["financial-model.xlsx", "error", "Upload failed. Try again."],
+    ["uploaded-report.pdf", "done", "Uploaded · 1.8 MB"],
   ]);
   return (
     <View class="gap-2 w-full max-w-96">
@@ -26,7 +26,9 @@ export function Example() {
               onPress={() =>
                 files.set(
                   files().map((entry) =>
-                    entry[0] === title ? [title, "done", "Complete"] : entry,
+                    entry[0] === title
+                      ? [title, "done", "Uploaded · Sample file"]
+                      : entry,
                   ),
                 )
               }

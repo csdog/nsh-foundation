@@ -1,3 +1,4 @@
+mod chatgpt;
 pub(crate) mod gallery;
 
 use std::time::Duration;
@@ -76,25 +77,29 @@ const OTHER_SAMPLES: &[(&str, &str, &str)] = &[
 ];
 
 fn ink() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0x171717), rgb(0xf2f2f2))
+    theme().foreground
 }
 
 fn canvas_color() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xffffff), rgb(0x171717))
+    theme().card
 }
+
+// Relay reference swatches stay independent of the docs accent.
+const SEND_FILL: AdaptiveColor = AdaptiveColor::rgb(0x3b82ff, 0x4285ff);
 
 fn accent() -> AdaptiveColor {
     AdaptiveColor::new(rgb(0x2855c9), rgb(0xa7baff))
 }
 
 fn tint() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xefefef), rgb(0x2d2d2d))
+    theme().accent
 }
 
 fn history_color() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x212121))
+    AdaptiveColor::new(rgb(0xfcfcfc), rgb(0x212121))
 }
 
+const SIDEBAR_ICON: &str = "M3 2h10a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 13 14H3a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 3 2ZM6 2v12";
 const MENU_ICON: &str = "M2.5 5h11M2.5 10.5h7";
 const EDIT_ICON: &str = "M7 3H4a1.5 1.5 0 0 0-1.5 1.5V12A1.5 1.5 0 0 0 4 13.5h7.5A1.5 1.5 0 0 0 13 12v-3M7 10l.4-2.6L12 2.8a1.2 1.2 0 0 1 1.7 1.7L9.1 9.2 7 10Z";
 const MORE_ICON: &str = "M3 8h.1M8 8h.1M13 8h.1";
@@ -169,7 +174,7 @@ impl Thread {
             || self.attachments.with(|files| !files.is_empty())
     }
 
-    fn send(self) {
+    fn send(self, app: bool) {
         if self.pending.get_untracked().is_some() || !untracked(|| self.can_send()) {
             return;
         }
@@ -202,6 +207,7 @@ impl Thread {
                 return;
             }
             let text = match count {
+                _ if app => "已收到。这是本地演示，消息和文件不会上传。".into(),
                 0 => "Message received. This is a local chat demo.".into(),
                 1 => {
                     "Message received with one attachment. Its contents stay on your device.".into()
@@ -225,10 +231,12 @@ impl Thread {
 
 #[derive(Clone, Copy)]
 struct Chat {
+    app: bool,
     owner: Owner,
     threads: Signal<Vec<Thread>>,
     active: Signal<Thread>,
     history_open: Signal<bool>,
+    collapsed: Signal<bool>,
     history_trigger: ElementRef,
     picker_open: Signal<bool>,
     next_file: Stored<usize>,
@@ -237,23 +245,29 @@ struct Chat {
 }
 
 impl Chat {
-    fn new() -> Self {
-        let initial = Thread::sample(0, SAMPLE_TITLE, SAMPLE_REVIEW);
-        let threads = std::iter::once(initial)
-            .chain(
-                OTHER_SAMPLES
-                    .iter()
-                    .enumerate()
-                    .map(|(index, &(title, prompt, reply))| {
-                        Thread::sample(index + 1, title, &[(false, prompt), (true, reply)])
-                    }),
-            )
-            .collect();
+    fn new(app: bool) -> Self {
+        let (initial, threads) = if app {
+            chatgpt::samples()
+        } else {
+            let initial = Thread::new(0);
+            let threads =
+                [initial, Thread::sample(1, SAMPLE_TITLE, SAMPLE_REVIEW)]
+                    .into_iter()
+                    .chain(OTHER_SAMPLES.iter().enumerate().map(
+                        |(index, &(title, prompt, reply))| {
+                            Thread::sample(index + 2, title, &[(false, prompt), (true, reply)])
+                        },
+                    ))
+                    .collect();
+            (initial, threads)
+        };
         Self {
+            app,
             owner: Owner::current(),
             threads: signal(threads),
             active: signal(initial),
-            history_open: signal(false),
+            history_open: signal(app),
+            collapsed: signal(false),
             history_trigger: element_ref(),
             picker_open: signal(false),
             next_file: stored(0),
@@ -286,8 +300,26 @@ impl Chat {
     fn new_thread(self) {
         let current = self.active.get_untracked();
         if !current.messages.with_untracked(Vec::is_empty) || untracked(|| current.can_send()) {
+            if let Some(blank) = self.threads.with_untracked(|threads| {
+                threads
+                    .iter()
+                    .find(|thread| {
+                        thread.messages.with_untracked(Vec::is_empty)
+                            && !untracked(|| thread.can_send())
+                    })
+                    .copied()
+            }) {
+                self.select(blank);
+                if untracked(desktop) {
+                    self.editor.focus();
+                }
+                return;
+            }
             let id = self.threads.with_untracked(Vec::len);
             let thread = self.owner.run(|| Thread::new(id));
+            if self.app {
+                thread.title.set("新对话".into());
+            }
             self.threads.update(|threads| threads.insert(0, thread));
             self.select(thread);
         } else {
@@ -300,7 +332,7 @@ impl Chat {
 
     fn send(self) {
         let thread = self.active.get_untracked();
-        self.owner.run(|| thread.send());
+        self.owner.run(|| thread.send(self.app));
     }
 
     fn pick(self, photos: bool) {
@@ -350,8 +382,11 @@ fn desktop() -> bool {
     window().width.0 >= 840.0
 }
 
-fn history_width() -> f32 {
+fn history_width(app: bool) -> f32 {
     let width = window().width.0;
+    if app {
+        return (width * 0.771).min(360.);
+    }
     (width * 0.78).min((width - 56.0).max(0.0))
 }
 
@@ -369,8 +404,8 @@ fn history_pan(
             let direction = if from_open { -1.0 } else { 1.0 };
             let distance = event.translation.x.0 * direction;
             let velocity = event.velocity_x * direction;
-            let commits =
-                distance >= history_width() * 0.36 || (distance >= 18.0 && velocity >= 650.0);
+            let commits = distance >= history_width(chat.app) * 0.36
+                || (distance >= 18.0 && velocity >= 650.0);
             if !event.cancelled && commits {
                 if from_open {
                     chat.close_history();
@@ -383,6 +418,8 @@ fn history_pan(
 }
 
 fn mobile_history(chat: Chat) -> View {
+    // A persistent listener would consume the browser history entry for Relay.
+    on_back_press(move || chat.close_history());
     on_key_with(
         "escape",
         KeyOptions {
@@ -395,6 +432,9 @@ fn mobile_history(chat: Chat) -> View {
         },
     );
     let open = chat.history_open;
+    if chat.app {
+        return chatgpt::drawer(chat);
+    }
     let search_toggle = element_ref();
     let search_field = element_ref();
     let searching = signal(false);
@@ -413,7 +453,7 @@ fn mobile_history(chat: Chat) -> View {
         .top_0()
         .bottom_0()
         .left_0()
-        .w(|| px(history_width()))
+        .w(move || px(history_width(chat.app)))
         .pt(|| safe_area().top + px(6.0))
         .pb(|| safe_area().bottom)
         .bg(history_color())
@@ -457,9 +497,15 @@ fn mobile_history(chat: Chat) -> View {
         .child(history(chat, Some((searching, search_field))))
 }
 
-pub(crate) fn page(go_components: impl Fn() + 'static, toggle_theme: impl Fn() + 'static) -> View {
-    let chat = Chat::new();
-    let revealing_history = computed(move || !desktop() && chat.history_open.get());
+pub(crate) fn page(
+    app: bool,
+    go_components: impl Fn() + 'static,
+    toggle_theme: impl Fn() + 'static,
+) -> View {
+    let chat = Chat::new(app);
+    let fixed_sidebar = move || !app && desktop();
+    let radius = if app { 56. } else { 22. };
+    let revealing_history = computed(move || !fixed_sidebar() && chat.history_open.get());
     let history_mounted = signal(false);
     let dragging_history = signal(false);
     let chat_offset = animated_value(0.0);
@@ -472,7 +518,7 @@ pub(crate) fn page(go_components: impl Fn() + 'static, toggle_theme: impl Fn() +
         .sub(&layout_offset);
     let static_offset = move || {
         px(if revealing_history.get() && reduce_motion() {
-            history_width()
+            history_width(chat.app)
         } else {
             0.0
         })
@@ -480,13 +526,13 @@ pub(crate) fn page(go_components: impl Fn() + 'static, toggle_theme: impl Fn() +
     effect(move || {
         let open = revealing_history.get();
         let dragging = dragging_history.get();
-        let width = history_width();
+        let width = history_width(chat.app);
         let offset = if open { width } else { 0.0 };
         let reduced = reduce_motion();
         viewport_limit.set(width.max(1.0));
         // Keep the static hit area at its logical location in reduced motion.
         layout_offset.set(if reduced { offset } else { 0.0 });
-        if desktop() {
+        if fixed_sidebar() {
             chat_offset.set(0.0);
             history_mounted.set(false);
             chat.history_open.set(false);
@@ -517,7 +563,6 @@ pub(crate) fn page(go_components: impl Fn() + 'static, toggle_theme: impl Fn() +
             }
         }
     });
-    on_back_press(move || chat.close_history());
     let messages = computed(move || {
         let thread = chat.active.get();
         (thread.id, thread.messages.get())
@@ -548,7 +593,11 @@ pub(crate) fn page(go_components: impl Fn() + 'static, toggle_theme: impl Fn() +
     });
 
     view()
-        .test_id("blocks-chat")
+        .test_id(if app {
+            "blocks-chatgpt-app"
+        } else {
+            "blocks-chat"
+        })
         .flex_1()
         .min_h(px(0.0))
         .relative()
@@ -562,22 +611,33 @@ pub(crate) fn page(go_components: impl Fn() + 'static, toggle_theme: impl Fn() +
                 .flex_1()
                 .min_h(px(0.0))
                 .pointer_events(PointerEvents::BoxNone)
-                .child(when(desktop, move || {
+                .child(when(fixed_sidebar, move || {
                     view()
                         .test_id("desktop-chat-history")
-                        .w(px(244.0))
+                        .style_when(chat.collapsed, |style| style.hidden())
+                        .w(px(260.0))
                         .flex_shrink_0()
                         .border_r(px(1.0))
                         .border_color(|| theme().border)
                         .bg(history_color())
                         .child(
-                            text("Relay")
-                                .px_5()
-                                .pt_5()
-                                .pb_2()
-                                .text_lg()
-                                .text_color(accent())
-                                .font_weight(FontWeight::BOLD),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .pl_4()
+                                .pr_2()
+                                .h(px(52.))
+                                .child(
+                                    text("Relay")
+                                        .text_size(px(20.))
+                                        .font_weight(FontWeight::BOLD),
+                                )
+                                .child(
+                                    icon_action("Close sidebar", SIDEBAR_ICON)
+                                        .on_press(move || chat.collapsed.set(true))
+                                        .size(px(40.)),
+                                ),
                         )
                         .child(history(chat, None))
                 }))
@@ -591,8 +651,13 @@ pub(crate) fn page(go_components: impl Fn() + 'static, toggle_theme: impl Fn() +
                         .left(static_offset)
                         .bind_translate_x(&translation)
                         .bg(canvas_color())
-                        .style_when(history_mounted, |style| {
-                            style.rounded_l(px(22.0)).shadow_xl().overflow_hidden()
+                        .style_when(history_mounted, move |style| {
+                            let style = style.rounded_l(px(radius)).overflow_hidden();
+                            if app {
+                                style.shadow_2xl()
+                            } else {
+                                style.shadow_xl()
+                            }
                         })
                         .pointer_events(move || {
                             if revealing_history.get() {
@@ -602,7 +667,11 @@ pub(crate) fn page(go_components: impl Fn() + 'static, toggle_theme: impl Fn() +
                             }
                         })
                         .accessibility_elements_hidden(revealing_history)
-                        .child(header(chat, go_components, toggle_theme))
+                        .child(if app {
+                            chatgpt::header(chat, go_components)
+                        } else {
+                            header(chat, go_components, toggle_theme)
+                        })
                         .child(
                             view()
                                 .relative()
@@ -644,7 +713,7 @@ pub(crate) fn page(go_components: impl Fn() + 'static, toggle_theme: impl Fn() +
                                                     },
                                                     |(thread, message)| (*thread, message.id),
                                                     move |row, _| {
-                                                        message_view(row.get_untracked().1)
+                                                        message_view(row.get_untracked().1, app)
                                                     },
                                                 ))
                                                 .child(when(
@@ -685,30 +754,37 @@ pub(crate) fn page(go_components: impl Fn() + 'static, toggle_theme: impl Fn() +
                                     },
                                 )),
                         )
-                        .child(when(empty, move || welcome(chat)))
-                        .child(view().flex_grow(move || {
-                            if empty.get() && !desktop() {
-                                1.0_f32
-                            } else {
-                                0.0
-                            }
-                        }))
+                        .child(when(empty, move || welcome(app)))
                         .child(composer(chat))
+                        .child(when(
+                            move || empty.get() && window().height.0 >= 500.,
+                            move || suggestions(chat),
+                        ))
                         .child(
                             view()
-                                .flex_grow(move || {
-                                    if empty.get() && desktop() {
-                                        1.5_f32
-                                    } else {
-                                        0.0
-                                    }
-                                })
+                                .flex_grow(move || if empty.get() { 1.0_f32 } else { 0.0 })
                                 .test_id("chat-composer-spacer"),
+                        )
+                        .child(when(
+                            move || empty.get() && window().height.0 >= 500.,
+                            || view().h(px(50.)).flex_shrink_0(),
+                        ))
+                        .child(
+                            text(if app {
+                                "本地示例 · 文件不会上传"
+                            } else {
+                                "Local demo · No files are uploaded."
+                            })
+                            .text_center()
+                            .text_xs()
+                            .line_height(px(24.))
+                            .text_color(|| theme().muted_foreground)
+                            .pb(|| safe_area().bottom),
                         ),
                 ),
         )
         .child(when(
-            move || !desktop() && !revealing_history.get(),
+            move || !fixed_sidebar() && !revealing_history.get(),
             move || {
                 history_pan(
                     view()
@@ -732,10 +808,14 @@ pub(crate) fn page(go_components: impl Fn() + 'static, toggle_theme: impl Fn() +
                     .left(static_offset)
                     .top_0()
                     .bottom_0()
-                    .w(|| px(window().width.0 - history_width()))
+                    .w(move || px(window().width.0 - history_width(chat.app)))
                     .bind_translate_x(&translation)
-                    .bg(ink().opacity(0.08))
-                    .rounded_l(px(22.0))
+                    .bg(if app {
+                        canvas_color().opacity(0.60)
+                    } else {
+                        ink().opacity(0.08)
+                    })
+                    .rounded_l(px(radius))
                     .role(AccessibilityRole::Button)
                     .label("Return to chat")
                     .test_id("chat-history-return")
@@ -762,10 +842,9 @@ fn header(
         .items_center()
         .flex_shrink_0()
         .gap_2()
-        .px_3()
-        .min_h(px(56.0))
-        .border_b(px(1.0))
-        .border_color(|| theme().border)
+        .px_4()
+        .pt(|| safe_area().top)
+        .h(|| safe_area().top + px(62.))
         .child(
             view()
                 .flex_row()
@@ -773,11 +852,23 @@ fn header(
                 .gap_2()
                 .min_w(px(0.0))
                 .child(when(
+                    move || desktop() && chat.collapsed.get(),
+                    move || {
+                        icon_action("Open sidebar", SIDEBAR_ICON)
+                            .on_press(move || chat.collapsed.set(false))
+                            .size(px(44.))
+                    },
+                ))
+                .child(when(
                     || !desktop(),
                     move || {
                         icon_action("History", MENU_ICON)
                             .on_press(move || chat.history_open.set(true))
                             .size(px(44.0))
+                            .border(px(1.))
+                            .border_color(|| theme().border)
+                            .bg(|| theme().background)
+                            .shadow_sm()
                             .element_ref(&chat.history_trigger)
                             .accessibility_state(move || AccessibilityState {
                                 expanded: Some(chat.history_open.get()),
@@ -785,23 +876,28 @@ fn header(
                             })
                     },
                 ))
-                .child(
-                    view()
-                        .min_w(px(0.0))
-                        .child(
-                            text(move || SharedString::from(chat.active.get().title.get()))
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .truncate(),
-                        )
-                        .child(
-                            text("Relay workspace")
-                                .text_xs()
-                                .text_color(|| theme().muted_foreground)
-                                .truncate(),
-                        ),
-                ),
+                .child(when(
+                    move || !chat.active.get().messages.with(Vec::is_empty),
+                    move || {
+                        text(move || SharedString::from(chat.active.get().title.get()))
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate()
+                    },
+                )),
         )
+        .child(when(
+            move || !desktop() && chat.active.get().messages.with(Vec::is_empty),
+            || {
+                view()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .items_center()
+                    .pointer_events(PointerEvents::None)
+                    .child(text("Relay").text_lg().font_weight(FontWeight::BOLD))
+            },
+        ))
         .child(
             view()
                 .flex_row()
@@ -871,6 +967,7 @@ fn history(chat: Chat, mobile_search: Option<(Signal<bool>, ElementRef)>) -> Vie
         chat.threads.with(|threads| {
             threads
                 .iter()
+                .filter(|thread| !thread.messages.with(Vec::is_empty) || thread.can_send())
                 .filter(|thread| {
                     query.is_empty()
                         || thread
@@ -902,7 +999,7 @@ fn history(chat: Chat, mobile_search: Option<(Signal<bool>, ElementRef)>) -> Vie
                 action(move || SharedString::from(thread.title.get()))
                     .on_press(move || chat.select(thread))
                     .justify_start()
-                    .h(px(46.0))
+                    .h(|| px(if desktop() { 36. } else { 46. }))
                     .style_when(
                         move || chat.active.get().id == thread.id,
                         |s| s.bg(tint()).text_color(ink()),
@@ -923,14 +1020,12 @@ fn history(chat: Chat, mobile_search: Option<(Signal<bool>, ElementRef)>) -> Vie
     };
     let new_chat = move || {
         Button::new("New chat")
-            .variant(ButtonVariant::Default)
+            .variant(ButtonVariant::Ghost)
             .icon_start(icon(EDIT_ICON, false))
             .radius(20.0)
             .on_press(move || chat.new_thread())
-            .self_start()
-            .h(px(44.0))
-            .bg(accent())
-            .text_color(canvas_color())
+            .justify_start()
+            .h(px(36.0))
     };
     view()
         .gap_3()
@@ -955,50 +1050,73 @@ fn history(chat: Chat, mobile_search: Option<(Signal<bool>, ElementRef)>) -> Vie
         .child((mobile_search.is_some()).then(new_chat))
 }
 
-fn welcome(chat: Chat) -> View {
+fn welcome(app: bool) -> View {
     view()
-        .w_full()
-        .max_w(px(760.0))
-        .self_center()
-        .px_4()
-        .pb_4()
+        .test_id("relay-welcome")
         .items_center()
-        .gap_3()
-        .child(
-            text("Start a conversation")
-                .role(AccessibilityRole::Header)
-                .text_size(move || px(if desktop() { 32.0 } else { 25.0 }))
-                .font_weight(FontWeight::BOLD)
-                .text_center(),
-        )
+        .flex_shrink_0()
         .child(when(
-            || window().height.0 >= 500.0,
+            || window().height.0 >= 400.,
             move || {
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .justify_center()
-                    .gap_2()
-                    .children(
-                        [
-                            "Sketch a project plan",
-                            "Explain a concept",
-                            "Draft an outline",
-                        ]
-                        .into_iter()
-                        .map(move |prompt| {
-                            action(prompt)
-                                .variant(ButtonVariant::Outline)
-                                .radius(18.0)
-                                .on_press(move || {
-                                    chat.active.get_untracked().draft.set(prompt.into());
-                                    chat.editor.focus();
-                                })
-                                .h(px(44.0))
-                        }),
-                    )
+                text(move || {
+                    if app {
+                        "今天想聊些什么？"
+                    } else if desktop() {
+                        "Where should we begin?"
+                    } else {
+                        "What are you\nworking on?"
+                    }
+                })
+                .role(AccessibilityRole::Header)
+                .text_size(px(24.))
+                .line_height(|| px(if desktop() { 32. } else { 28. }))
+                .text_center()
+                .pb(|| px(if desktop() { 28. } else { 24. }))
             },
         ))
+}
+
+fn suggestions(chat: Chat) -> View {
+    let open = signal(false);
+    let mut menu = PopoverContent::new().label("Prompt ideas").width(230.);
+    for prompt in if chat.app {
+        ["规划一次短途旅行", "解释一个概念", "起草一份提纲"]
+    } else {
+        [
+            "Sketch a project plan",
+            "Explain a concept",
+            "Draft an outline",
+        ]
+    } {
+        menu = menu.child(
+            action(prompt)
+                .on_press(move || {
+                    open.set(false);
+                    chat.active.get_untracked().draft.set(prompt.into());
+                    chat.editor.focus();
+                })
+                .justify_start()
+                .h(px(44.)),
+        );
+    }
+    view().pt_3().items_center().flex_shrink_0().child(
+        Popover::new(
+            PopoverTrigger::render(
+                action(if chat.app {
+                    "你能做什么？"
+                } else {
+                    "What can you do?"
+                })
+                .variant(ButtonVariant::Outline)
+                .radius(22.)
+                .surface()
+                .w(px(152.))
+                .h(px(44.)),
+            ),
+            menu,
+        )
+        .open(open),
+    )
 }
 
 fn file_size(bytes: u64) -> String {
@@ -1024,7 +1142,7 @@ fn file_label(file: &Attachment) -> View {
         )
 }
 
-fn message_view(message: Message) -> View {
+fn message_view(message: Message, app: bool) -> View {
     if message.local_reply {
         let copied = signal(false);
         let body = stored(message.text);
@@ -1033,7 +1151,7 @@ fn message_view(message: Message) -> View {
             .gap_1()
             .items_start()
             .child(
-                text("Relay")
+                text(if app { "ChatGPT" } else { "Relay" })
                     .text_xs()
                     .font_weight(FontWeight::BOLD)
                     .text_color(accent()),
@@ -1195,18 +1313,21 @@ fn composer(chat: Chat) -> View {
     view()
         .flex_shrink_0()
         .w_full()
-        .max_w(px(760.0))
+        .max_w(px(792.0))
         .self_center()
-        .px_4()
-        .pt_2()
+        .px_3()
         .test_id("chat-composer")
-        .pb(|| safe_area().bottom + px(10.0))
-        .gap_2()
         .child(
             view()
-                .bg(tint().opacity(0.72))
-                .rounded(px(27.0))
-                .p_1()
+                .test_id("relay-prompt")
+                .bg(|| theme().background)
+                .rounded(px(26.0))
+                .border(px(1.))
+                .border_color(|| theme().foreground.opacity(if dark() { 0.22 } else { 0.16 }))
+                .shadow_sm()
+                .pl_1()
+                .pr(|| px(if desktop() { 10. } else { 6. }))
+                .py(|| px(if desktop() { 3. } else { 1. }))
                 .child(when(
                     move || !pending.with(Vec::is_empty),
                     move || {
@@ -1242,7 +1363,7 @@ fn composer(chat: Chat) -> View {
                 .child(
                     view()
                         .flex_row()
-                        .items_end()
+                        .items_center()
                         .gap_1()
                         .child(attachment_menu(chat))
                         .child(
@@ -1252,13 +1373,15 @@ fn composer(chat: Chat) -> View {
                                 .text_base()
                                 .line_height(px(24.0))
                                 .text_color(ink())
-                                .px_1()
+                                .pr_1()
                                 .py_2()
                                 .border(px(0.0))
                                 .outline(px(0.0))
                                 .focus_visible(|style| style.underline().underline_offset(px(3.0)))
                                 .placeholder(move || {
-                                    if chat.active.get().messages.with(Vec::is_empty) {
+                                    if chat.app {
+                                        "跟进"
+                                    } else if chat.active.get().messages.with(Vec::is_empty) {
                                         "Ask Relay"
                                     } else {
                                         "Follow up"
@@ -1304,16 +1427,10 @@ fn composer(chat: Chat) -> View {
                                     chat.send();
                                 }
                             })
-                            .size(px(44.0))
-                            .bg(accent())
+                            .size(px(32.0))
+                            .bg(SEND_FILL)
                             .text_color(canvas_color()),
                         ),
                 ),
-        )
-        .child(
-            text("Local demo · No files are uploaded.")
-                .text_center()
-                .text_xs()
-                .text_color(|| theme().muted_foreground),
         )
 }

@@ -11,6 +11,32 @@
 - From the workspace root, verify changes with `cargo fmt --all --check`, `cargo test --workspace`, and `scripts/docs-web.sh`. For interaction changes, exercise applicable examples in a browser at desktop and mobile widths.
 - Keep downloaded upstream checkouts and generated builds out of Git.
 
+## Color selection
+
+Apply this order to components, docs, Blocks, charts and authored examples.
+
+1. Use the semantic role from the active theme, such as `theme().background`,
+   `foreground`, `card`, `muted_foreground`, `border`, `ring` or the paired
+   `primary` and `primary_foreground`. Respect scoped preview overrides in
+   components via `crate::theme::theme`. In TSX use semantic classes such as
+   `bg-card text-card-foreground`.
+2. For a specific hue without a semantic role, use `nsh_core::element::palette`,
+   e.g. `palette::NEUTRAL.shade(100)` or `palette::BLUE.shade(500)`. Use
+   `AdaptiveColor::new(light, dark)` when the two appearances differ.
+   Use the matching Tailwind shade in TSX.
+3. For absolute black, white and transparency use `palette::BLACK`,
+   `palette::WHITE` and `AdaptiveColor::TRANSPARENT` or `transparent_black()`.
+   Express opacity explicitly, e.g. `palette::BLACK.opacity(0.10)` for
+   `bg-black/10`. Black and white have no numbered shades.
+
+Avoid inline hex, RGB, HSL and arbitrary hex classes. Keep exact brand colors,
+reference-specific surfaces, theme definitions, imported syntax colors and
+test markers at their source, with a name or comment explaining the constraint.
+Preserve runtime color computations and user input. Change generators at their
+source and leave vendor snapshots intact. Check both appearances and scoped
+previews. Preserve existing overlay opacity and baseline thresholds during
+refactors.
+
 ## Documentation source layout
 
 - Group examples under `apps/docs/src/examples/<component>_examples/`. Put an
@@ -305,8 +331,11 @@ the Rust demo as a whole.
   `failures.md`, and `overview.png`. Preserve the full report bundle so the
   links to original captures, expected images, differences, and upstream
   provenance still resolve. Mark missing or unavailable platform coverage
-  explicitly. Source PRs run Web verification against the public
-  baseline repository and upload diagnostic reports from the source workflow. Native evidence
+  explicitly. Component PRs verify affected fixtures and page captures separately on all
+  covered platforms. Shared layout, fonts, themes, NSH and tooling changes
+  trigger the full five-platform static suite. Run the same suite daily.
+  Treat any failed capture or missing interaction receipt as unresolved.
+  Never promote a failed verification. Use publish labels only after review. Native evidence
   comes from the corresponding host or simulator. [Compose Foundation report](https://github.com/csdog/compose-foundation/blob/main/shadcn/validation/report.py)
 - Use `review` to capture twice in the fixed environment. It produces a
   candidate when both images are pixel-identical. If capture order affects
