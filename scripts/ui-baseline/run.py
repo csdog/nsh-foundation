@@ -1076,8 +1076,8 @@ def standalone_states(platform):
 
 
 def native_fixture_size(platform, state):
-    if platform == "windows" and state == "popover-edge":
-        return WINDOWS_CLIENT
+    if platform in ("linux", "windows") and state == "popover-edge":
+        return WINDOWS_CLIENT if platform == "windows" else DESKTOP
     if state == "sidebar-icon-rail-collapsed" and platform in ("linux", "windows"):
         return SIDEBAR_RAIL_DESKTOP_SIZE
     return NATIVE_STANDALONE_PNG_SIZES[platform]

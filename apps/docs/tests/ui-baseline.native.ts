@@ -326,7 +326,7 @@ for (const [index, fixture] of cases.entries()) {
       } : undefined;
     if (traceFrame) console.log(`Android Trace ${androidTraceMode} start ${JSON.stringify(traceFrame)}`);
     const app = await open(entry, {
-      ...((formState || (popoverEdge && fixture.platform !== "windows") || overlayScenario || accordionFixture || detailTargets || responsiveDetails || windowsDropdown)
+      ...((formState || overlayScenario || accordionFixture || detailTargets || responsiveDetails || windowsDropdown)
         && !fixture.mobile && !isolatedSheetMotion ? desktopCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",

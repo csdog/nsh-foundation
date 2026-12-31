@@ -55,5 +55,5 @@ class HostedStates(unittest.TestCase):
 
     def test_native_popover_canvas(self):
         self.assertEqual(native_fixture_size("windows", "popover-edge"), (1022, 688))
-        self.assertEqual(native_fixture_size("linux", "popover-edge"), (384, 480))
+        self.assertEqual(native_fixture_size("linux", "popover-edge"), (1280, 900))
         self.assertEqual(native_fixture_size("windows", "switch-on"), (384, 480))
