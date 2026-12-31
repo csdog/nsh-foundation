@@ -94,7 +94,8 @@ def cases():
     components.append(Case("drawer", "/docs/components/drawer", "Drawer", "drawer-docs-scroll"))
     for name, state in (("drawer", "drawer-open"), ("switch", "switch-on"), ("carousel", "carousel-next")):
         route = next(case for case in components if case.name == name)
-        components.append(Case(state, route.path, route.label, route.ready, state))
+        components.append(Case(state, route.path, route.label, route.ready, state,
+                               preview="Switch demo" if state == "switch-on" else ""))
     return sorted(components + [
         Case("blocks", "/blocks/relay", "", "blocks-chat", full_page=True),
         Case("create", "/create", "", "create-scroll", full_page=True),
@@ -259,7 +260,7 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         await card.get_by_role("button", name="Open Drawer", exact=True).click()
         await page.get_by_role("dialog", name="Pick a delivery time").wait_for()
     elif case.state == "switch-on":
-        toggle = card.get_by_role("switch", name="Notifications", exact=True)
+        toggle = card.get_by_role("switch", name="Airplane Mode", exact=True)
         await toggle.click()
         await expect(toggle).to_have_attribute("aria-checked", "true")
     elif case.state == "carousel-next":
@@ -359,7 +360,7 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
             label = "الشريحة السابقة" if case.state == "carousel-rtl" else "Previous slide"
             await expect(card.get_by_role("button", name=label, exact=True)).to_be_disabled()
     elif case.state == "switch-focus":
-        control = card.get_by_role("switch", name="Notifications", exact=True)
+        control = card.get_by_role("switch", name="Airplane Mode", exact=True)
         await page.keyboard.press("Tab")
         await control.focus()
         await expect(control).to_be_focused()
@@ -740,6 +741,21 @@ def snapshot_baselines(args, captures, output, baseline_commit):
     return (f"local · sha256:{digest.hexdigest()}" if files else "缺基准"), set(files)
 
 
+def reference_image(case, theme, platform):
+    # Hosted examples in the pinned tree use a 720px viewport. Drawer
+    # changes edge at 768px, so a desktop comparison needs a separate capture.
+    if case.name == "drawer-open" and platform in ("linux", "windows"):
+        return None
+    variant, state = {
+        "tabs": ("demo", "initial"),
+        "message-header-footer": ("header-footer", "initial"),
+        "navigation-menu-getting-started-open": ("default", "open"),
+        "accordion-standalone-collapsed": ("disabled", "initial"),
+        "drawer-swipe-dismissed": ("swipe-handle", "initial"),
+    }.get(case.name, (case.variant, case.screenshot_state))
+    return f"{case.component}/{case.component}-{variant}-{state}-{theme}.png"
+
+
 def snapshot_shadcn(args, captures, output, baseline_commit):
     upstream = args.shadcn_references
     commit = None
@@ -758,8 +774,10 @@ def snapshot_shadcn(args, captures, output, baseline_commit):
     for case, _, theme, path in captures:
         if not case.label:
             continue
+        screenshot = reference_image(case, theme, args.platform)
+        if screenshot is None:
+            continue
         component = case.component
-        screenshot = f"{component}/{component}-{case.variant}-{case.screenshot_state}-{theme}.png"
         source = f"{component}/coverage.json"
         files[screenshot] = f"shadcn/{screenshot}"
         files[source] = f"shadcn/{source}"
@@ -996,6 +1014,7 @@ def require_collapsible_title_foreground(frame, log, theme, *, trace_regions=Non
 
 
 NATIVE_STANDALONE_STATES = {
+    "switch-on", "popover-edge",
     "aspect-ratio-landscape", "avatar-initials", "empty-projects",
     "spinner-payment-reduced", "table-footer-initial", "typography-heading-two",
     "navigation-menu-getting-started-open", "resizable-handle-dragged",

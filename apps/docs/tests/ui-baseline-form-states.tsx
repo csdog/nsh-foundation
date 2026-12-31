@@ -44,7 +44,7 @@ function FormStates() {
     : state === "input-disabled" ? <GalleryVariant variant="variant_input_disabled" />
     : state === "input-keyboard-focus-ring" ? <GalleryVariant variant="baseline_input_mobile_focus" />
     : basicInput ? <GalleryVariant variant="variant_input_basic" />
-    : state === "switch-focus" ? <GalleryVariant variant="variant_switch_switch_demo" />
+    : state === "switch-focus" || state === "switch-on" ? <GalleryVariant variant="variant_switch_switch_demo" />
     : state === "switch-disabled" ? <GalleryVariant variant="variant_switch_disabled" />
     : state === "radio-group-compact" ? <RadioGroupExample />
     : state === "radio-group-disabled" ? <GalleryVariant variant="variant_radio_group_disabled" />

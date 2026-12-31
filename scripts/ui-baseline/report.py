@@ -248,10 +248,53 @@ def attach_fixture_references(output, rows, fixture):
     return None
 
 
+def attach_hosted_states(output, rows, directory):
+    """Attach diagnostic references without changing any comparison results."""
+    manifest = (directory / "manifest.json").read_bytes()
+    captures = json.loads(manifest)["captures"]
+    target = output / "hosted-states"
+    selected = {}
+    for row in rows:
+        if row["platform"] == "web":
+            continue
+        suffix = f'-{row["profile"]}-{row["theme"]}'
+        if not row["name"].endswith(suffix):
+            continue
+        case = row["name"][:-len(suffix)]
+        if case == "drawer-open" and row["platform"] not in ("linux", "windows"):
+            continue
+        if not re.fullmatch("[a-z0-9-]+", case) or row["theme"] not in ("light", "dark"):
+            raise ValueError("Invalid hosted state name")
+        names = [f"{case}-{theme}.png" for theme in ("light", "dark")]
+        if not all(name in captures for name in names):
+            continue
+        name = f'{case}-{row["theme"]}.png'
+        for filename, theme in zip(names, ("light", "dark")):
+            if filename in selected:
+                continue
+            item = captures[filename]
+            data = (directory / filename).read_bytes()
+            if sha256(data).hexdigest() != item["sha256"] or item["theme"] != theme:
+                raise ValueError(f"Hosted state evidence mismatch for {filename}")
+            with Image.open(BytesIO(data)) as image:
+                if image.format != "PNG" or image.size != (item["viewport"]["width"], item["viewport"]["height"]):
+                    raise ValueError(f"Invalid hosted viewport for {filename}")
+                image.verify()
+            selected[filename] = data
+        row["files"].update(shadcn=f"hosted-states/{name}", source="hosted-states/manifest.json")
+    if not selected:
+        raise ValueError("No matching native states with both hosted themes")
+    target.mkdir(exist_ok=True)
+    (target / "manifest.json").write_bytes(manifest)
+    for name, data in selected.items():
+        (target / name).write_bytes(data)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Combine existing platform reports into a cross-platform report.")
     parser.add_argument("output", type=Path)
     parser.add_argument("--platform", choices=("web", "linux", "windows", "android", "ios"), action="append")
+    parser.add_argument("--hosted-states", type=Path, help="Supplemental two-pass hosted examples for native review")
     parser.add_argument("--shadcn-fixtures", type=Path, help="Same-size shadcn fixture images and provenance for desktop review")
     args = parser.parse_args()
     platforms = list(dict.fromkeys(args.platform or ("web", "linux", "windows", "android", "ios")))
@@ -278,6 +321,9 @@ def main():
     if published and (len(published) != 1 or len(baseline) != 1):
         issues.append("平台报告未使用同一个已批准的基准提交")
     shadcn = set(run["shadcn"] for run in runs.values())
+    if args.hosted_states:
+        attach_hosted_states(args.output, rows, args.hosted_states)
+        shadcn.add("官网独立示例复拍（仅辅助审核）")
     if args.shadcn_fixtures:
         try:
             fixture_revision = attach_fixture_references(args.output, rows, args.shadcn_fixtures)
