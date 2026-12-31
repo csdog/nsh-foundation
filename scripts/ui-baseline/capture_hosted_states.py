@@ -8,6 +8,10 @@ from pathlib import Path
 from playwright.async_api import async_playwright, expect
 
 EXAMPLES = {
+    "accordion-standalone-disabled": "accordion-disabled",
+    "collapsible-open": "collapsible-demo",
+    "message-header-footer": "message-header-footer",
+    "dropdown-menu-edge": "dropdown-menu-basic",
     "carousel-swipe-next": "carousel-demo",
     "dialog-close-focused": "dialog-demo",
     "tabs-focused": "tabs-demo",
@@ -96,7 +100,15 @@ async def prepare(page, case):
         await expect(page.get_by_role("checkbox", checked=True)).to_have_count(2)
     elif case.startswith("accordion-"):
         first = button("Can I access my account history?")
-        if case.endswith("expanded"):
+        if case.endswith("disabled"):
+            disabled = button("Premium feature information")
+            await expect(disabled).to_be_disabled()
+            last = button("How do I update my email address?")
+            await last.click()
+            await disabled.dispatch_event("click")
+            await expect(last).to_have_attribute("aria-expanded", "true")
+            await expect(disabled).to_have_attribute("aria-expanded", "false")
+        elif case.endswith("expanded"):
             await first.click()
             await expect(first).to_have_attribute("aria-expanded", "true")
         else:
@@ -111,6 +123,29 @@ async def prepare(page, case):
         await start.click()
         await expect(start).to_have_attribute("aria-selected", "true")
         await expect(page.get_by_text("This is the first message", exact=False)).to_be_in_viewport()
+    elif case == "collapsible-open":
+        trigger = button("Toggle details")
+        await trigger.click()
+        await expect(trigger).to_have_attribute("aria-expanded", "true")
+        for detail in ("100 Market St, San Francisco", "2x Studio Headphones"):
+            await expect(page.get_by_text(detail, exact=True)).to_be_in_viewport()
+    elif case == "message-header-footer":
+        for text in ("Olivia", "I already checked the logs.", "Yesterday"):
+            await expect(page.get_by_text(text, exact=True)).to_be_in_viewport()
+    elif case == "dropdown-menu-edge":
+        trigger = button("Open")
+        await trigger.evaluate("""el => Object.assign(el.style, {
+            position:'fixed', bottom:'8px', right:'8px'
+        })""")
+        await trigger.focus()
+        await page.keyboard.press("ArrowDown")
+        menu = page.get_by_role("menu")
+        await expect(menu.get_by_role("menuitem", name="Profile")).to_be_visible()
+        await page.wait_for_timeout(800)
+        a, b = await trigger.bounding_box(), await menu.bounding_box()
+        if (b["y"] < 0 or b["y"] + b["height"] > a["y"]
+                or b["x"] < 0 or b["x"] + b["width"] > page.viewport_size["width"]):
+            raise ValueError("Dropdown failed to flip inside viewport")
     elif case == "popover-edge":
         end = button("End")
         # Anchor the real example at the viewport edge, as in the native fixture.

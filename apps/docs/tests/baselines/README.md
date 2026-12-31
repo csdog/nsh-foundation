@@ -693,7 +693,7 @@ python scripts/ui-baseline/report.py /tmp/review --platform windows --hosted-sta
 Omit `--cases` to capture all supported states. Each theme must repeat
 identically. Review the manifest URL, browser, dimensions and hashes.
 Desktop Drawer uses a 1280px viewport for its right edge. The 720px example
-opens from the bottom. Popover repositions the trigger group near the bottom
+opens from the bottom. Popover and Dropdown Menu reposition their triggers near the bottom
 to test flipping. Tabs uses 480px to fit its 400px card. Other captures use 384×480.
 Hosted examples can change independently of the pinned source. They supplement
 human review only and never change thresholds, pass/fail results or approved PNGs.
