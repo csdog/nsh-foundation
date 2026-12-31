@@ -740,6 +740,21 @@ def snapshot_baselines(args, captures, output, baseline_commit):
     return (f"local · sha256:{digest.hexdigest()}" if files else "缺基准"), set(files)
 
 
+def reference_image(case, theme, platform):
+    # Hosted examples in the pinned tree use a 720px viewport. Drawer
+    # changes edge at 768px, so a desktop comparison needs a separate capture.
+    if case.name == "drawer-open" and platform in ("linux", "windows"):
+        return None
+    variant, state = {
+        "tabs": ("demo", "initial"),
+        "message-header-footer": ("header-footer", "initial"),
+        "navigation-menu-getting-started-open": ("default", "open"),
+        "accordion-standalone-collapsed": ("disabled", "initial"),
+        "drawer-swipe-dismissed": ("swipe-handle", "initial"),
+    }.get(case.name, (case.variant, case.screenshot_state))
+    return f"{case.component}/{case.component}-{variant}-{state}-{theme}.png"
+
+
 def snapshot_shadcn(args, captures, output, baseline_commit):
     upstream = args.shadcn_references
     commit = None
@@ -758,8 +773,10 @@ def snapshot_shadcn(args, captures, output, baseline_commit):
     for case, _, theme, path in captures:
         if not case.label:
             continue
+        screenshot = reference_image(case, theme, args.platform)
+        if screenshot is None:
+            continue
         component = case.component
-        screenshot = f"{component}/{component}-{case.variant}-{case.screenshot_state}-{theme}.png"
         source = f"{component}/coverage.json"
         files[screenshot] = f"shadcn/{screenshot}"
         files[source] = f"shadcn/{source}"
@@ -996,6 +1013,7 @@ def require_collapsible_title_foreground(frame, log, theme, *, trace_regions=Non
 
 
 NATIVE_STANDALONE_STATES = {
+    "switch-on", "popover-edge",
     "aspect-ratio-landscape", "avatar-initials", "empty-projects",
     "spinner-payment-reduced", "table-footer-initial", "typography-heading-two",
     "navigation-menu-getting-started-open", "resizable-handle-dragged",
@@ -1055,6 +1073,14 @@ def standalone_states(platform):
     if platform == "windows":
         return NATIVE_STANDALONE_STATES | {"dropdown-menu-open", "input-focused"}
     return NATIVE_STANDALONE_STATES
+
+
+def native_fixture_size(platform, state):
+    if platform in ("linux", "windows") and state == "popover-edge":
+        return WINDOWS_CLIENT if platform == "windows" else DESKTOP
+    if state == "sidebar-icon-rail-collapsed" and platform in ("linux", "windows"):
+        return SIDEBAR_RAIL_DESKTOP_SIZE
+    return NATIVE_STANDALONE_PNG_SIZES[platform]
 
 
 def passing_native_interaction_cases(receipt, captures):
@@ -1204,8 +1230,7 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
                 if path and path.is_file():
                     with Image.open(path) as image:
                         if kind in ("actual", "repeat") and platform != "web" and case.state in standalone:
-                            size = (SIDEBAR_RAIL_DESKTOP_SIZE if case.state == "sidebar-icon-rail-collapsed"
-                                    and platform in ("linux", "windows") else NATIVE_STANDALONE_PNG_SIZES[platform])
+                            size = native_fixture_size(platform, case.state)
                             if image.format != "PNG" or image.size != size:
                                 raise ValueError(f"Expected an original {platform} {case.label} fixture PNG for {kind}")
                         image.verify()

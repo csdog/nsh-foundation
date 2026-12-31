@@ -224,6 +224,8 @@ for (const [index, fixture] of cases.entries()) {
       throw new Error("Previous Android Drawer evidence was not archived");
     }
     const nestedCarouselMotion = fixture.state === "carousel-nested";
+    // Windows positions its separate popup against the display work area. Keep the
+    // desktop window height so the bottom anchor actually exercises the flip.
     const popoverEdge = fixture.state === "popover-edge";
     const buttonDisabled = fixture.state === "button-disabled";
     const dropdownMenuEdge = fixture.state === "dropdown-menu-edge";
@@ -287,7 +289,7 @@ for (const [index, fixture] of cases.entries()) {
     const iosCombobox = fixture.platform === "ios" && fixture.state === "combobox-filtered";
     const formState = searchInputState || basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
-      "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
+      "switch-focus", "switch-on", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
       "collapsible-open", "toggle-group-bold", "progress-label"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || windowsDropdown || selectAligned || centeredInput || formState
       || accordionFixture || detailTargets !== undefined || responsiveDetails
@@ -976,16 +978,23 @@ for (const [index, fixture] of cases.entries()) {
     if (popoverEdge) {
       const trigger = "role:button[End]";
       const dialog = "role:dialog[Aligned to end]";
-      await app.waitFor(`id:popover-edge-${fixture.theme}`);
+      const root = `id:popover-edge-${fixture.theme}`;
+      await app.waitFor(root);
       await app.waitFor(trigger);
+      // Measure the host and trigger before the modal overlay can hide the underlying tree.
+      const frame = app.layout(root);
+      const anchor = app.layout(trigger);
       await app.press(trigger);
       await app.waitFor(dialog);
-      const anchor = app.layout(trigger);
-      const popup = app.layout(dialog);
-      if (!anchor || anchor.clipped || !popup || popup.clipped || popup.y < 0 || popup.y + popup.height > anchor.y) {
-        throw new Error("The bottom-edge popover must flip above its trigger");
-      }
       await app.wait(settleMs);
+      const popup = app.layout(dialog);
+      if (!frame || !anchor || anchor.clipped || anchor.hidden || !popup || popup.clipped || popup.hidden
+        || popup.width <= 0 || popup.height <= 0 || popup.x < frame.x || popup.y < frame.y
+        || popup.x + popup.width > frame.x + frame.width || popup.y + popup.height > anchor.y
+        || anchor.y + anchor.height > frame.y + frame.height) {
+        throw new Error("The bottom-edge popover must fit fully above its trigger after settling: "
+          + JSON.stringify({ frame, anchor, popup }));
+      }
       await app.screenshot(fixture.output);
       return;
     }
@@ -2455,6 +2464,15 @@ for (const [index, fixture] of cases.entries()) {
         }
         return;
       }
+      if (fixture.state === "switch-on") {
+        const control = `${root} >> role:switch[Airplane Mode]`;
+        await app.waitFor(control);
+        expect(app.accessibility(control)?.checked).toBe("false");
+        await app.press(control);
+        await app.waitUntil(() => app.accessibility(control)?.checked === "true");
+        await screenshot(control, `${root} >> id:switch-label`);
+        return;
+      }
       if (fixture.state === "switch-focus") {
         const control = `${root} >> role:switch[Airplane Mode]`;
         const focused = `${root}-focused >> role:switch[Airplane Mode]`;
@@ -2948,10 +2966,6 @@ for (const [index, fixture] of cases.entries()) {
       case "drawer-open":
         await app.press("id:delivery-trigger");
         await app.waitFor("role:dialog[Pick a delivery time]");
-        break;
-      case "switch-on":
-        await app.press("role:switch[Notifications]");
-        await app.waitFor("role:region[Switch composition] >> text:On");
         break;
       case "button-activated":
         await app.press(`${card} >> role:button[Save]`);

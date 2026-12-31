@@ -679,3 +679,21 @@ comparison, add `--reference <approved-directory>` containing the reviewed
 `drawer-{light,dark}.png` and `closed-{light,dark}.png` files. Keep the
 output separate from the reference. Only promote reviewed images through
 the baseline workflow.
+
+### Supplemental native state references
+
+For unmatched states, capture the hosted shadcn examples with Playwright
+Chromium and attach them to an existing aggregate report from the repo root.
+
+```sh
+python scripts/ui-baseline/capture_hosted_states.py /tmp/hosted --cases drawer-open switch-on
+python scripts/ui-baseline/report.py /tmp/review --platform windows --hosted-states /tmp/hosted
+```
+
+Omit `--cases` to capture all supported states. Each theme must repeat
+identically. Review the manifest URL, browser, dimensions and hashes.
+Desktop Drawer uses a 1280px viewport for its right edge. The 720px example
+opens from the bottom. Popover and Dropdown Menu reposition their triggers near the bottom
+to test flipping. Tabs uses 480px to fit its 400px card. Other captures use 384×480.
+Hosted examples can change independently of the pinned source. They supplement
+human review only and never change thresholds, pass/fail results or approved PNGs.
