@@ -30,7 +30,7 @@
     {"name": "carousel-vertical-first", "component": "carousel", "variant": "orientation", "state": "first", "preview": "Orientation"},
     {"name": "carousel-vertical-next", "component": "carousel", "variant": "orientation", "state": "next", "preview": "Orientation"},
     {"name": "carousel-vertical-previous", "component": "carousel", "variant": "orientation", "state": "previous", "preview": "Orientation"},
-    {"name": "switch-focus", "component": "switch", "variant": "default", "preview": "Switch demo"},
+    {"name": "switch-focus", "component": "switch", "variant": "default"},
     {"name": "switch-disabled", "component": "switch", "variant": "disabled", "state": "initial", "preview": "Disabled"},
     {"name": "button-held", "component": "button", "variant": "default", "preview": "Button composition"}
   ],

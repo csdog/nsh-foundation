@@ -29,7 +29,15 @@ class HostedStates(unittest.TestCase):
     def test_diagnostic_only(self):
         attach_hosted_states(self.root, [self.row], self.root)
         self.assertEqual(self.row["status"], "failed")
-        self.assertTrue((self.root / self.row["files"]["shadcn"]).is_file())
+        self.assertTrue((self.root / self.row["files"]["hosted"]).is_file())
+
+    def test_pinned_reference_and_provenance_survive(self):
+        pinned = dict(shadcn="pinned/image.png", source="pinned/coverage.json")
+        self.row["files"].update(pinned)
+        attach_hosted_states(self.root, [self.row], self.root)
+        for key, value in pinned.items():
+            self.assertEqual(self.row["files"][key], value)
+        self.assertTrue((self.root / self.row["files"]["hosted_source"]).is_file())
 
     def test_reject_broken_other_theme(self):
         (self.root / "drawer-open-dark.png").write_bytes(b"bad")

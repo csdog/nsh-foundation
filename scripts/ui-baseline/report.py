@@ -34,7 +34,7 @@ def link(label, path):
 
 def overview(output, rows):
     # Each row keeps the evidence for the same viewport, theme, and state together.
-    columns = ("expected", "actual", "repeat", "diff", "shadcn")
+    columns = ("expected", "actual", "repeat", "diff", "shadcn", "hosted")
     columns = tuple(column for column in columns if any(column in row["files"] for row in rows))
     tile_width, tile_height, label_width = 150, 106, 190
     panel_size = min(32, len(rows))
@@ -82,15 +82,18 @@ def write_report(output, metadata, rows, issues):
         " · ".join(f"{label} {counts[key] + (len(issues) if key == 'failed' else 0)}" for key, label in STATUS.items()),
         "",
     ]
+    images = dict(IMAGES)
+    if any("hosted" in row["files"] for row in rows):
+        images.update(hosted="官网状态参考", hosted_source="官网复拍记录")
     table = [
-        "| 平台 | 用例 | 视口 | 主题 | 结论 | " + " | ".join(IMAGES.values()) + " |",
-        "| --- | --- | --- | --- | --- | " + " | ".join("---" for _ in IMAGES) + " |",
+        "| 平台 | 用例 | 视口 | 主题 | 结论 | " + " | ".join(images.values()) + " |",
+        "| --- | --- | --- | --- | --- | " + " | ".join("---" for _ in images) + " |",
     ]
     def render(row):
         return "| " + " | ".join([
             row["platform"], escape(row["case"]), row["profile"], row["theme"],
             f"{STATUS[row['status']]} · {escape(row['detail'])}",
-            *(link(label, row["files"].get(key)) for key, label in IMAGES.items()),
+            *(link(label, row["files"].get(key)) for key, label in images.items()),
         ]) + " |"
 
     diagnostics = [f"- {escape(issue)}" for issue in issues]
@@ -281,7 +284,7 @@ def attach_hosted_states(output, rows, directory):
                     raise ValueError(f"Invalid hosted viewport for {filename}")
                 image.verify()
             selected[filename] = data
-        row["files"].update(shadcn=f"hosted-states/{name}", source="hosted-states/manifest.json")
+        row["files"].update(hosted=f"hosted-states/{name}", hosted_source="hosted-states/manifest.json")
     if not selected:
         raise ValueError("No matching native states with both hosted themes")
     target.mkdir(exist_ok=True)

@@ -981,12 +981,12 @@ for (const [index, fixture] of cases.entries()) {
       const root = `id:popover-edge-${fixture.theme}`;
       await app.waitFor(root);
       await app.waitFor(trigger);
-      // Measure the host before the modal overlay can hide the underlying tree.
+      // Measure the host and trigger before the modal overlay can hide the underlying tree.
       const frame = app.layout(root);
+      const anchor = app.layout(trigger);
       await app.press(trigger);
       await app.waitFor(dialog);
       await app.wait(settleMs);
-      const anchor = app.layout(trigger);
       const popup = app.layout(dialog);
       if (!frame || !anchor || anchor.clipped || anchor.hidden || !popup || popup.clipped || popup.hidden
         || popup.width <= 0 || popup.height <= 0 || popup.x < frame.x || popup.y < frame.y

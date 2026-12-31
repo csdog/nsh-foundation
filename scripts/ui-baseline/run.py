@@ -94,8 +94,7 @@ def cases():
     components.append(Case("drawer", "/docs/components/drawer", "Drawer", "drawer-docs-scroll"))
     for name, state in (("drawer", "drawer-open"), ("switch", "switch-on"), ("carousel", "carousel-next")):
         route = next(case for case in components if case.name == name)
-        components.append(Case(state, route.path, route.label, route.ready, state,
-                               preview="Switch demo" if state == "switch-on" else ""))
+        components.append(Case(state, route.path, route.label, route.ready, state))
     return sorted(components + [
         Case("blocks", "/blocks/relay", "", "blocks-chat", full_page=True),
         Case("create", "/create", "", "create-scroll", full_page=True),
@@ -260,7 +259,7 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         await card.get_by_role("button", name="Open Drawer", exact=True).click()
         await page.get_by_role("dialog", name="Pick a delivery time").wait_for()
     elif case.state == "switch-on":
-        toggle = card.get_by_role("switch", name="Airplane Mode", exact=True)
+        toggle = card.get_by_role("switch", name="Notifications", exact=True)
         await toggle.click()
         await expect(toggle).to_have_attribute("aria-checked", "true")
     elif case.state == "carousel-next":
@@ -360,7 +359,7 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
             label = "الشريحة السابقة" if case.state == "carousel-rtl" else "Previous slide"
             await expect(card.get_by_role("button", name=label, exact=True)).to_be_disabled()
     elif case.state == "switch-focus":
-        control = card.get_by_role("switch", name="Airplane Mode", exact=True)
+        control = card.get_by_role("switch", name="Notifications", exact=True)
         await page.keyboard.press("Tab")
         await control.focus()
         await expect(control).to_be_focused()
