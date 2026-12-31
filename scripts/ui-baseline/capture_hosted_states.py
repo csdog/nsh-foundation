@@ -8,6 +8,9 @@ from pathlib import Path
 from playwright.async_api import async_playwright, expect
 
 EXAMPLES = {
+    "carousel-swipe-next": "carousel-demo",
+    "dialog-close-focused": "dialog-demo",
+    "tabs-focused": "tabs-demo",
     "drawer-open": "drawer-demo",
     "carousel-next": "carousel-demo",
     "select-selected": "select-demo",
@@ -36,6 +39,32 @@ async def prepare(page, case):
         await expect(panel).to_be_visible()
         await expect(panel).to_contain_text("Pick a delivery time")
         await expect(panel).to_have_attribute("data-swipe-direction", "right")
+    elif case == "tabs-focused":
+        overview = page.get_by_role("tab", name="Overview")
+        await overview.click()
+        await page.keyboard.press("ArrowRight")
+        await expect(page.get_by_role("tab", name="Analytics")).to_be_focused()
+        await expect(overview).to_have_attribute("aria-selected", "true")
+    elif case == "dialog-close-focused":
+        await button("Open Dialog").click()
+        dialog = page.get_by_role("dialog", name="Edit profile")
+        await expect(dialog.get_by_label("Name", exact=True)).to_have_value("Pedro Duarte")
+        await expect(dialog.get_by_label("Username", exact=True)).to_have_value("@peduarte")
+        await page.keyboard.press("Shift+Tab")
+        await expect(button("Close")).to_be_focused()
+    elif case == "carousel-swipe-next":
+        slide = page.get_by_text("1", exact=True)
+        await expect(slide).to_be_in_viewport(ratio=0.95)
+        bounds = await slide.bounding_box()
+        session = await page.context.new_cdp_session(page)
+        for i in range(17):
+            point = dict(x=bounds["x"] + bounds["width"] / 2 + 70 - i * 11, y=bounds["y"] + bounds["height"] / 2)
+            await session.send("Input.dispatchTouchEvent", dict(
+                type="touchMove" if i else "touchStart", touchPoints=[point]))
+            await page.wait_for_timeout(30)
+        await session.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+        await expect(button("Previous slide")).to_be_enabled()
+        await expect(page.get_by_text("2", exact=True)).to_be_in_viewport(ratio=0.95)
     elif case == "carousel-next":
         await button("Next slide").click()
         await expect(button("Previous slide")).to_be_enabled()
@@ -117,8 +146,11 @@ async def main(args):
             name = f"{case}-{theme}.png"
             url = "https://ui.shadcn.com/examples/base/" + EXAMPLES[case]
             size = dict(width=1280, height=900) if case == "drawer-open" else dict(width=384, height=480)
+            if case in ("tabs", "tabs-focused"):
+                size["width"] = 480  # The demo card is 400px wide.
             async with lock:
                 context = await browser.new_context(viewport=size, color_scheme=theme,
+                    has_touch=case == "carousel-swipe-next",
                     reduced_motion="reduce", timezone_id="UTC", locale="en-US")
                 try:
                     pair = []
@@ -135,7 +167,7 @@ async def main(args):
                         }""", theme)
                         await prepare(page, case)
                         if case != "navigation-menu-getting-started-open":
-                            await page.mouse.move(1, 1)
+                            await page.mouse.move(1, size["height"] - 1)
                         await page.wait_for_timeout(1600)
                         pair.append(await page.screenshot(animations="disabled", caret="hide"))
                         await page.close()
