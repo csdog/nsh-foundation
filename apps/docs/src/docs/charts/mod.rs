@@ -17,6 +17,7 @@ use nsh_base::{
     },
     theme,
 };
+use nsh_core::element::palette;
 use nsh_core::{
     AccessibilityCurrent, AccessibilityState, Checked, Measurement, PointerType, RevealOptions,
     ScrollAlignment, SvgPaint, TouchEvent, TouchPhase, WebElement,
@@ -47,7 +48,6 @@ const CHART_TOOLBAR_SPACE: f32 = 34.0;
 const WIDE_CHART_SLOTS: usize = 12;
 pub(super) const CHART_FONT: &str = "Foundation Preview 11";
 
-const CHART_INK: AdaptiveColor = AdaptiveColor::rgb(0x000000, 0xfafafa);
 const TREND_LABEL: &str = "Trending up by 5.2% this month";
 
 fn chart_card_style(style: StyleRefinement) -> StyleRefinement {
@@ -319,8 +319,8 @@ fn chart_hero_button(label: &'static str, variant: ButtonVariant) -> Button {
                 .font_weight(FontWeight::MEDIUM);
             if variant == ButtonVariant::Default {
                 style
-                    .bg(CHART_INK)
-                    .text_color(AdaptiveColor::new(rgb(0xfafafa), rgb(0x000000)))
+                    .bg(theme().primary)
+                    .text_color(theme().primary_foreground)
             } else {
                 style
             }
@@ -338,7 +338,7 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
     view()
         .test_id("charts-hero")
         .items_center()
-        .text_color(CHART_INK)
+        .text_color(theme().foreground)
         .pt(move || {
             px(if compact() {
                 30.0
@@ -484,7 +484,7 @@ fn category_link(
                 .border(px(0.0))
                 .font_family(CHART_FONT)
                 .text_color(if category() == option {
-                    CHART_INK
+                    theme().foreground
                 } else {
                     theme().muted_foreground
                 })
@@ -731,7 +731,7 @@ fn series_color(index: usize) -> AdaptiveColor {
 }
 
 fn resolved_series_color(index: usize) -> Hsla {
-    rgb([0x8ec5ff, 0x2b7fff, 0x155dfc, 0x1447e6, 0x193cb8][index]).into()
+    palette::BLUE.shade([300, 500, 600, 700, 800][index]).into()
 }
 
 struct ChartShape {
@@ -921,9 +921,7 @@ fn detailed_chart_rows(
         .when(
             !interactive_range && (!shape.horizontal || shape.bar == Some(BarSpec::CustomLabel)),
             |plot| {
-                let lines = grid()
-                    .stroke_width(px(1.0))
-                    .stroke_color(AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x1d1d1d)));
+                let lines = grid().stroke_width(px(1.0)).stroke_color(theme().muted);
                 plot.child(if let Some(example) = shape.bar {
                     if example == BarSpec::CustomLabel {
                         lines.x(vec![0.0, 80.0, 160.0, 240.0, 320.0])
@@ -967,13 +965,13 @@ fn detailed_chart_rows(
                     .label_class(move || {
                         // Recharts uses the same Cartesian tick fill in both themes.
                         let class = if shape.horizontal {
-                            "pr-4 text-xs text-right text-[#666666]"
+                            "pr-4 text-xs text-right text-muted-foreground"
                         } else if shape.bar.is_some() {
-                            "pt-[13px] text-xs text-center text-[#666666]"
+                            "pt-[13px] text-xs text-center text-muted-foreground"
                         } else if interactive_range {
-                            "pt-[11px] text-xs text-center text-[#666666]"
+                            "pt-[11px] text-xs text-center text-muted-foreground"
                         } else {
-                            "pt-2 text-xs text-center text-[#666666]"
+                            "pt-2 text-xs text-center text-muted-foreground"
                         };
                         Some(class.into())
                     }),
@@ -1147,7 +1145,7 @@ fn centered_trend_caption() -> Text {
         .text_center()
         .text_sm()
         .line_height(px(16.0))
-        .text_color(CHART_INK)
+        .text_color(theme().foreground)
         .font_weight(FontWeight::MEDIUM)
         .child(
             view()
@@ -1169,7 +1167,7 @@ fn trend_caption() -> View {
         .flex_row()
         .items_center()
         .gap(px(6.0))
-        .text_color(CHART_INK)
+        .text_color(theme().foreground)
         .child(
             text(TREND_LABEL)
                 .text_sm()
@@ -1191,7 +1189,7 @@ fn centered_month_labels(rows: &[Values]) -> AnyElement {
                 .map(|(index, (_, label, _))| {
                     PlotText::new(*label, index as f64, 0.0)
                         .align(PlotTextAlign::Center)
-                        .class("w-8 pt-[10.5px] text-xs text-center text-[#666666]")
+                        .class("w-8 pt-[10.5px] text-xs text-center text-muted-foreground")
                 })
                 .collect::<Vec<_>>(),
         )
@@ -1352,7 +1350,7 @@ fn area_legend(icons: bool) -> View {
         .flex_wrap()
         .justify_center()
         .gap_4()
-        .text_color(CHART_INK)
+        .text_color(theme().foreground)
         .children(
             AREA_SERIES_LABELS
                 .into_iter()
@@ -1624,7 +1622,7 @@ fn area_touch_plot(
                                 .bottom(px(-1.0))
                                 .rounded(px(3.0))
                                 .border(px(2.0))
-                                .border_color(AdaptiveColor::new(rgb(0xd0d0d0), rgb(0x424242)))
+                                .border_color(theme().input)
                         },
                     ))
                     .children([row.2[0] + row.2[1], row.2[1]].into_iter().enumerate().map(
@@ -2003,7 +2001,7 @@ fn cartesian_card(
                                 .role(AccessibilityRole::Header)
                                 .text_base()
                                 .line_height(px(16.0))
-                                .text_color(CHART_INK)
+                                .text_color(theme().foreground)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .translate_y(px(-1.0)),
                         )
@@ -2076,8 +2074,8 @@ fn area_range_select(range: Signal<Option<SharedString>>) -> impl IntoElement {
         .gap_2()
         .rounded(px(8.0))
         .border(px(1.0))
-        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x383838)))
-        .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x1f1f1f)))
+        .border_color(theme().border)
+        .bg(theme().card)
         .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
         .child(
             text(move || selected_area_range(range.get().as_deref()).1)
@@ -2180,7 +2178,7 @@ fn interactive_area() -> View {
         ChartSeries::new("mobile", AREA_SERIES_LABELS[1], || series_color(1)),
     ];
     let desktop = || window().width.0 >= 640.0;
-    let foreground = CHART_INK;
+    let foreground = theme().foreground;
     Card::new()
         .spacing(0.0)
         .content(CardContent::new(
@@ -2425,7 +2423,7 @@ fn area_range_grid(plot_size: Signal<Size<Points>>) -> CanvasView {
     })
     .absolute()
     .inset(px(-1.0))
-    .text_color(AdaptiveColor::new(rgb(0xf2f2f2), rgb(0x232323)))
+    .text_color(theme().muted)
     .pointer_events(PointerEvents::None)
     .accessibility_elements_hidden(true)
 }
@@ -2496,7 +2494,7 @@ fn date_labels(count: usize, width: f32, date_widths: &[f32], inset: f32, band: 
                     .translate_y(px(-0.5))
                     .whitespace_nowrap()
                     .text_xs()
-                    .text_color(rgb(0x666666)),
+                    .text_color(theme().muted_foreground),
             );
             end = center - half - 32.0;
         }
@@ -2708,7 +2706,7 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
         }),
     ]);
     let desktop = || window().width.0 >= 640.0;
-    let foreground = CHART_INK;
+    let foreground = theme().foreground;
     let controls = view().style_with(|style| style.flex_row()).children(
         ["Desktop", "Mobile"]
             .into_iter()
@@ -2955,7 +2953,7 @@ fn daily_plot_options(bar_chart: bool) -> ChartPlotOptions {
         value_domain: Some([0.0, 600.0]),
         axis_values: None,
         grid_values: Some(vec![0.0, 150.0, 300.0, 450.0, 600.0]),
-        grid_color: Some(AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x1d1d1d))),
+        grid_color: Some(theme().muted),
         bar_radius: Some(px(0.0)),
     }
 }
@@ -3105,8 +3103,8 @@ fn interactive_pie_card(
         .gap_2()
         .rounded(px(8.0))
         .border(px(1.0))
-        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x383838)))
-        .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x1f1f1f)))
+        .border_color(theme().border)
+        .bg(theme().card)
         .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
         .child(
             view()
@@ -3593,7 +3591,7 @@ fn radial_labels() -> CanvasView {
         .absolute()
         .size(px(250.0))
         .z_index(2)
-        .text_color(rgb(0xffffff))
+        .text_color(palette::WHITE)
         .mix_blend_mode(BlendMode::Luminosity)
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
@@ -3612,7 +3610,7 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
         RadialSpec::Stacked => Some(STACKED_MOBILE_VISITORS + STACKED_DESKTOP_VISITORS),
         _ => None,
     };
-    let track_color = || AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626));
+    let track_color = || theme().secondary;
     let marks: Vec<AnyElement> = if center_value.is_some() {
         let (radius_in, radius_out, sweep, corner) = match example {
             RadialSpec::Text => (81.0, 89.0, 250.0, 4.0),

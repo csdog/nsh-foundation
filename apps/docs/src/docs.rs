@@ -5,6 +5,18 @@ use crate::{
 
 pub(crate) mod charts;
 mod create;
+
+// Create and Typeset share shadcn's always-dark control surface. Its two
+// appearances are intentionally distinct from the page and preview themes.
+mod controls {
+    use nsh_core::prelude::AdaptiveColor;
+    pub(super) const PANEL: AdaptiveColor = AdaptiveColor::rgb(0x2e2e2e, 0x161616);
+    pub(super) const BORDER: AdaptiveColor = AdaptiveColor::rgb(0x424242, 0x2c2c2c);
+    pub(super) const FOOTER: AdaptiveColor = AdaptiveColor::rgb(0x292929, 0x1d1d1d);
+    pub(super) const DIVIDER: AdaptiveColor = AdaptiveColor::rgb(0x3f3f3f, 0x343434);
+    pub(super) const BUTTON_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x494949, 0x3f3f3f);
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod desktop;
 mod install;
@@ -359,15 +371,12 @@ include!(concat!(env!("OUT_DIR"), "/articles.rs"));
 fn designer_background(
     style: nsh_core::element::StyleRefinement,
 ) -> nsh_core::element::StyleRefinement {
-    let background = AdaptiveColor::new(rgb(0xffffff), rgb(0x0a0a0a));
+    let background = theme().background;
     style
         .bg(background)
         .bg_linear_to_b()
         .gradient_from(background)
-        .gradient_to(AdaptiveColor::new(
-            rgb(0xf8f8f8).opacity(0.4),
-            rgb(0x161616).opacity(0.4),
-        ))
+        .gradient_to(theme().muted.opacity(0.4))
 }
 
 /// The Create workshop is a separate web chunk.
@@ -4321,8 +4330,8 @@ fn docs_header(
                                     .rounded(px(10.0))
                                     .border(px(0.0))
                                     .font_family(charts::CHART_FONT)
-                                    .bg(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
-                                    .text_color(AdaptiveColor::new(rgb(0xfafafa), rgb(0x000000)))
+                                    .bg(theme().primary)
+                                    .text_color(theme().primary_foreground)
                             })
                             .on_press(open_create)
                             .hit_slop(nsh_core::geometry::Edges {

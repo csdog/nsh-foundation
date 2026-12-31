@@ -99,9 +99,6 @@ const ACCOUNT: &str = concat!(
     "M12 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
 );
 
-const INK: AdaptiveColor = AdaptiveColor::rgb(0x000000, 0xfafafa);
-const SUBTLE_INK: AdaptiveColor = AdaptiveColor::rgb(0x4b4b4b, 0xb5b5b5);
-
 pub(super) fn sidebar(state: Dashboard, compact: bool) -> View {
     view()
         .role(AccessibilityRole::Navigation)
@@ -120,13 +117,13 @@ pub(super) fn sidebar(state: Dashboard, compact: bool) -> View {
                 .px(px(6.0))
                 .h(px(32.0))
                 .flex_shrink_0()
-                .child(block_icon(ACME_MARK, 20.0).text_color(INK))
+                .child(block_icon(ACME_MARK, 20.0).text_color(nsh_base::theme().foreground))
                 .child(
                     text("Acme Inc.")
                         .font_family(GEIST)
                         .text_base()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(INK),
+                        .text_color(nsh_base::theme().foreground),
                 ),
         )
         .child(
@@ -153,7 +150,7 @@ pub(super) fn sidebar(state: Dashboard, compact: bool) -> View {
                                 .font_family(GEIST)
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(SUBTLE_INK),
+                                .text_color(nsh_base::theme().muted_foreground),
                         ),
                     )
                     .child(nav_group(
@@ -179,7 +176,7 @@ pub(super) fn sidebar(state: Dashboard, compact: bool) -> View {
 }
 
 fn quick_actions(state: Dashboard) -> View {
-    let text_color = AdaptiveColor::rgb(0xfafafa, 0x171717);
+    let text_color = nsh_base::theme().primary_foreground;
     let create_icon = canvas(
         Painter::new()
             .scale(2.0 / 3.0, 2.0 / 3.0)
@@ -202,11 +199,7 @@ fn quick_actions(state: Dashboard) -> View {
                         .text_sm()
                         .text_color(text_color),
                 )
-                .style_with(|style| {
-                    row_style(style)
-                        .flex_1()
-                        .bg(AdaptiveColor::rgb(0x000000, 0xe5e5e5))
-                })
+                .style_with(|style| row_style(style).flex_1().bg(nsh_base::theme().primary))
                 .on_press(move || state.added.update(|amount| *amount += 1)),
         )
         .child(
@@ -215,11 +208,11 @@ fn quick_actions(state: Dashboard) -> View {
                 .size(ButtonSize::Icon)
                 .radius(8.0)
                 .accessibility_label("Inbox")
-                .icon_start(block_icon(INBOX, 16.0).text_color(INK))
+                .icon_start(block_icon(INBOX, 16.0).text_color(nsh_base::theme().foreground))
                 .style_with(|style| {
                     style
-                        .border_color(AdaptiveColor::rgb(0xe5e5e5, 0x393939))
-                        .bg(AdaptiveColor::rgb(0xffffff, 0x212121))
+                        .border_color(nsh_base::theme().input)
+                        .bg(nsh_base::theme().card)
                 })
                 .on_press(move || state.section.set("Inbox")),
         )
@@ -234,7 +227,11 @@ fn nav_group<const N: usize>(state: Dashboard, links: [(&'static str, &'static s
         .gap_1()
         .flex_shrink_0()
         .children(links.into_iter().map(|(name, path)| {
-            let color = if name == "More" { SUBTLE_INK } else { INK };
+            let color = if name == "More" {
+                nsh_base::theme().muted_foreground
+            } else {
+                nsh_base::theme().foreground
+            };
             button()
                 .variant(ButtonVariant::Ghost)
                 .radius(8.0)
@@ -276,16 +273,16 @@ fn account(state: Dashboard, compact: bool) -> DropdownMenu {
                         .font_family(GEIST)
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(INK),
+                        .text_color(nsh_base::theme().foreground),
                 )
                 .child(
                     text("m@example.com")
                         .font_family(GEIST)
                         .text_xs()
-                        .text_color(AdaptiveColor::rgb(0x4b4b4b, 0xc3c3c3)),
+                        .text_color(nsh_base::theme().muted_foreground),
                 ),
         )
-        .icon_end(block_icon(ACCOUNT, 16.0).text_color(INK));
+        .icon_end(block_icon(ACCOUNT, 16.0).text_color(nsh_base::theme().foreground));
     let action =
         move |label| DropdownMenuItem::new(label).on_select(move || state.section.set(label));
     DropdownMenu::new(

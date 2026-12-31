@@ -1,6 +1,7 @@
 //! Shared workspace navigation for Sidebar 08 and Sidebar 16.
 
 use components::input::input;
+use nsh_core::element::palette;
 
 use super::{
     CHEVRON, CHEVRON_DOWN, COMMAND, GEIST, MORE, PLATFORM, PROJECTS, SidebarPreview, TOGGLE,
@@ -292,8 +293,8 @@ fn search(
                         .font_family(GEIST)
                         .text_color(foreground())
                         .placeholder_color(muted())
-                        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x383838)))
-                        .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x141414)))
+                        .border_color(nsh_base::theme().border)
+                        .bg(nsh_base::theme().card)
                 }),
         )
         .child(
@@ -468,7 +469,7 @@ pub(super) fn preview(
                 .child(
                     view()
                         .flex_1()
-                        .bg(rgb(0).opacity(0.45))
+                        .bg(palette::BLACK.opacity(0.45))
                         .on_press(move || state.close_compact()),
                 )
         }))

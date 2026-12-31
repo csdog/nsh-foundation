@@ -76,11 +76,11 @@ const OTHER_SAMPLES: &[(&str, &str, &str)] = &[
 ];
 
 fn ink() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0x171717), rgb(0xf2f2f2))
+    theme().foreground
 }
 
 fn canvas_color() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xffffff), rgb(0x171717))
+    theme().card
 }
 
 fn accent() -> AdaptiveColor {
@@ -88,7 +88,7 @@ fn accent() -> AdaptiveColor {
 }
 
 fn tint() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xefefef), rgb(0x2d2d2d))
+    theme().accent
 }
 
 fn history_color() -> AdaptiveColor {

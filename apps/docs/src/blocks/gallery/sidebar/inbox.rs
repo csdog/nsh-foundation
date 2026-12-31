@@ -1,4 +1,5 @@
 use components::{input::input, switch::switch};
+use nsh_core::element::palette;
 use nsh_core::{AccessibilityCurrent, keyboard::KeyCapture, keymap::Keystroke, prelude::*};
 
 use super::{
@@ -128,8 +129,8 @@ fn inbox_panel(inbox: Inbox, mobile: bool) -> View {
                                 .rounded(px(8.0))
                                 .px(px(12.0))
                                 .font_family(GEIST)
-                                .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x212121)))
-                                .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x424242)))
+                                .bg(nsh_base::theme().card)
+                                .border_color(nsh_base::theme().input)
                         }),
                 ),
         )
@@ -328,7 +329,7 @@ pub(in crate::blocks::gallery) fn preview(
                                 .w_full()
                                 .h(px(48.0))
                                 .rounded(px(8.0))
-                                .bg(AdaptiveColor::new(rgb(0xfafafa), rgb(0x181818)))
+                                .bg(nsh_base::theme().muted)
                         }))),
                 ),
         )
@@ -354,7 +355,7 @@ pub(in crate::blocks::gallery) fn preview(
                 .child(
                     view()
                         .flex_1()
-                        .bg(rgb(0x000000).opacity(0.5))
+                        .bg(palette::BLACK.opacity(0.5))
                         .on_press(move || inbox.sidebar.close_compact())
                         .accessibility_elements_hidden(true),
                 )

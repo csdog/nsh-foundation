@@ -7,6 +7,7 @@ use components::{
     ui::heading,
 };
 use nsh_base::{PopoverEvent, Theme, popover};
+use nsh_core::element::palette;
 use nsh_core::{
     AccessibilityValue, Hsla, KeyCapture, KeyEvent, RevealOptions, ScrollAlignment,
     canvas::LineCap,
@@ -532,7 +533,7 @@ pub(super) fn page(export_open: Signal<bool>) -> View {
                         .mx(px(-12.0))
                         .mt(px(3.0))
                         .mb(px(2.0))
-                        .bg(create_design_rule()),
+                        .bg(super::controls::BORDER),
                 );
             }
             let picker_row = move |preset| {
@@ -625,8 +626,8 @@ pub(super) fn page(export_open: Signal<bool>) -> View {
         )
         .rounded(px(18.0))
         .overflow_hidden()
-        .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d)))
-        .text_color(rgb(0xf5f5f5))
+        .bg(super::controls::FOOTER)
+        .text_color(palette::NEUTRAL.shade(100))
         .child(when(
             move || !compact.get(),
             move || {
@@ -634,9 +635,9 @@ pub(super) fn page(export_open: Signal<bool>) -> View {
                     .flex_shrink_0()
                     .px_3()
                     .py(px(11.0))
-                    .bg(create_design_background())
+                    .bg(super::controls::PANEL)
                     .border_b(px(1.0))
-                    .border_color(create_design_rule())
+                    .border_color(super::controls::BORDER)
                     .child(create_menu_trigger(menu))
             },
         ))
@@ -649,15 +650,12 @@ pub(super) fn page(export_open: Signal<bool>) -> View {
             let viewport = if compact {
                 viewport
                     .horizontal()
-                    .bg(create_design_background())
+                    .bg(super::controls::PANEL)
                     .h(px(86.0))
                     .py_3()
                     .flex_shrink_0()
             } else {
-                viewport
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .bg(create_design_background())
+                viewport.flex_1().min_h(px(0.0)).bg(super::controls::PANEL)
             };
             viewport.child(design_controls(compact))
         }))
@@ -665,10 +663,10 @@ pub(super) fn page(export_open: Signal<bool>) -> View {
             view()
                 .flex_shrink_0()
                 .border_t(px(1.0))
-                .border_color(create_dock_rule())
+                .border_color(super::controls::BORDER)
                 .style_when(
                     || !create_is_compact(),
-                    |bar| bar.border_color(create_dock_footer_rule()),
+                    |bar| bar.border_color(super::controls::DIVIDER),
                 )
                 .style_when(create_is_compact, |bar| bar.flex_row().items_center())
                 .child(
@@ -711,7 +709,7 @@ pub(super) fn page(export_open: Signal<bool>) -> View {
                                 |style| {
                                     style
                                         .border_t(px(1.0))
-                                        .border_color(create_dock_footer_rule())
+                                        .border_color(super::controls::DIVIDER)
                                 },
                             )
                             .child(export_action(
@@ -779,12 +777,8 @@ pub(super) fn page(export_open: Signal<bool>) -> View {
             |style| {
                 style.rounded(px(18.0)).ring(px(1.0)).ring_color(|| {
                     AdaptiveColor::new(
-                        rgb(if create_is_compact() {
-                            0xe5e5e5
-                        } else {
-                            0xf5f5f5
-                        }),
-                        rgb(0x212121),
+                        palette::NEUTRAL.shade(if create_is_compact() { 200 } else { 100 }),
+                        theme().card.dark,
                     )
                 })
             },
@@ -826,7 +820,7 @@ pub(super) fn page(export_open: Signal<bool>) -> View {
                     .gap_2()
                     .flex_row()
                     .rounded(px(14.0))
-                    .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x191919)))
+                    .bg(super::controls::FOOTER)
                     .children(
                         [
                             ("01", "Preview 01", "examples"),
@@ -843,16 +837,16 @@ pub(super) fn page(export_open: Signal<bool>) -> View {
                                 .rounded(px(10.0))
                                 .bg(move || {
                                     if config.get().preview == mode {
-                                        AdaptiveColor::new(rgb(0x444444), rgb(0x404040))
+                                        palette::NEUTRAL.shade(700).into()
                                     } else {
-                                        AdaptiveColor::new(rgb(0x292929), rgb(0x191919))
+                                        super::controls::FOOTER
                                     }
                                 })
                                 .text_color(move || {
-                                    rgb(if config.get().preview == mode {
-                                        0xf5f5f5
+                                    palette::NEUTRAL.shade(if config.get().preview == mode {
+                                        100
                                     } else {
-                                        0xa3a3a3
+                                        400
                                     })
                                 })
                                 .accessibility_state(move || AccessibilityState {
@@ -1021,35 +1015,19 @@ fn create_is_compact() -> bool {
     viewport.width.0 < 768.0 || viewport.height.0 < 420.0
 }
 
-fn create_dock_rule() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0x3f3f3f), rgb(0x2c2c2c))
-}
-
-fn create_dock_footer_rule() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0x3f3f3f), rgb(0x343434))
-}
-
-fn create_design_background() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0x2e2e2e), rgb(0x161616))
-}
-
-fn create_design_rule() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0x424242), rgb(0x2c2c2c))
-}
-
 fn create_dock_button_style(
     style: nsh_core::element::StyleRefinement,
 ) -> nsh_core::element::StyleRefinement {
     style
         .h(|| px(if create_is_compact() { 40.0 } else { 32.0 }))
         .rounded(px(10.0))
-        .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d)))
-        .border_color(AdaptiveColor::new(rgb(0x474747), rgb(0x3f3f3f)))
+        .bg(super::controls::FOOTER)
+        .border_color(super::controls::BUTTON_BORDER)
         .style_when(
             || !create_is_compact(),
-            |button| button.border_color(AdaptiveColor::new(rgb(0x494949), rgb(0x3f3f3f))),
+            |button| button.border_color(super::controls::BUTTON_BORDER),
         )
-        .text_color(rgb(0xf5f5f5))
+        .text_color(palette::NEUTRAL.shade(100))
 }
 
 // The compact rail ends with the selected component library. It opens the
@@ -1070,12 +1048,16 @@ fn compact_menu_trigger(menu: Dialog, config: Signal<Config>) -> DialogTrigger {
             .px(px(11.0))
             .rounded(px(15.0))
             .border(px(1.0))
-            .border_color(create_design_rule())
-            .bg(create_design_background())
-            .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
+            .border_color(super::controls::BORDER)
+            .bg(super::controls::PANEL)
+            .focus_visible(|style| style.ring(px(2.0)).ring_color(nsh_base::theme().ring))
             .child(
                 view()
-                    .child(text("Base").text_xs().text_color(rgb(0xa3a3a3)))
+                    .child(
+                        text("Base")
+                            .text_xs()
+                            .text_color(palette::NEUTRAL.shade(400)),
+                    )
                     .child(
                         text(move || {
                             let base = config.get().base;
@@ -1091,7 +1073,7 @@ fn compact_menu_trigger(menu: Dialog, config: Signal<Config>) -> DialogTrigger {
             .child(
                 canvas(
                     Painter::new()
-                        .fill_style(rgb(0xf5f5f5))
+                        .fill_style(palette::NEUTRAL.shade(100))
                         .fill_svg("M2 1Q8 1 8 7V15Q2 15 2 9ZM10 5Q15 5 15 10V15Q10 15 10 10Z"),
                 )
                 .size(px(16.0))
@@ -1112,24 +1094,24 @@ fn create_menu_trigger(menu: Dialog) -> DialogTrigger {
             .px(px(10.0))
             .rounded(px(10.0))
             .border(px(1.0))
-            .bg(AdaptiveColor::new(rgb(0x2c2c2c), rgb(0x161616)))
-            .border_color(AdaptiveColor::new(rgb(0x454545), rgb(0x2c2c2c)))
+            .bg(super::controls::PANEL)
+            .border_color(super::controls::BORDER)
             .style_when(
                 || !create_is_compact(),
                 |style| {
                     style
-                        .bg(create_design_background())
-                        .border_color(create_design_rule())
+                        .bg(super::controls::PANEL)
+                        .border_color(super::controls::BORDER)
                 },
             )
-            .hover(|style| style.bg(rgb(0x383838)))
-            .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
+            .hover(|style| style.bg(palette::NEUTRAL.shade(700)))
+            .focus_visible(|style| style.ring(px(2.0)).ring_color(nsh_base::theme().ring))
             .justify_between()
             .child(text("Menu").text_sm().font_weight(FontWeight::MEDIUM))
             .child(
                 canvas(
                     Painter::new()
-                        .stroke_style(rgb(0xf5f5f5))
+                        .stroke_style(palette::NEUTRAL.shade(100))
                         .line_width(1.5)
                         .line_cap(LineCap::Round)
                         .stroke_svg("M1 5h14M1 11h14"),
@@ -1149,15 +1131,15 @@ fn create_export_trigger() -> View {
         .px(px(8.0))
         .items_center()
         .justify_center()
-        .bg(rgb(0xe5e5e5))
-        .text_color(rgb(0x171717))
+        .bg(palette::NEUTRAL.shade(200))
+        .text_color(palette::NEUTRAL.shade(900))
         .rounded(px(10.0))
         .style_when(
             || !create_is_compact(),
             |button| button.rounded(px(9.0)).m(px(1.0)).h(px(30.0)),
         )
-        .hover(|style| style.bg(rgb(0xd4d4d4)))
-        .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
+        .hover(|style| style.bg(palette::NEUTRAL.shade(300)))
+        .focus_visible(|style| style.ring(px(2.0)).ring_color(nsh_base::theme().ring))
         .child(
             text(|| {
                 if create_is_compact() {
@@ -1285,7 +1267,7 @@ fn preset_picker(
     )
 }
 
-const DESIGN_POPUP: &str = "p-1.5 md:w-[208px] bg-[#363636] text-[#f5f5f5] rounded-xl border border-[#4a4a4a] shadow-lg transition duration-100";
+const DESIGN_POPUP: &str = "p-1.5 md:w-[208px] bg-neutral-800 text-neutral-100 rounded-xl border border-neutral-600 shadow-lg transition duration-100";
 
 fn design_groups(field: Field, options: &[Choice]) -> Vec<(&'static str, Vec<Choice>)> {
     let groups = field.picker_groups();
@@ -1501,9 +1483,16 @@ fn compact_design_picker(
                                 .px_2()
                                 .py_1()
                                 .when(seen_header, |header| {
-                                    header.mt_1().border_t(px(1.0)).border_color(rgb(0x4a4a4a))
+                                    header
+                                        .mt_1()
+                                        .border_t(px(1.0))
+                                        .border_color(palette::NEUTRAL.shade(600))
                                 })
-                                .child(text(*group).text_xs().text_color(rgb(0xa3a3a3))),
+                                .child(
+                                    text(*group)
+                                        .text_xs()
+                                        .text_color(palette::NEUTRAL.shade(400)),
+                                ),
                         );
                         seen_header = true;
                     }
@@ -1536,7 +1525,7 @@ fn compact_design_picker(
                             .when_some(option, |item, (index, row)| {
                                 item.element_ref(&row).style_when(
                                     move || active.get() == Some(index),
-                                    |style| style.bg(rgba(0xffffff1a)),
+                                    |style| style.bg(palette::WHITE.opacity(26.0 / 255.0)),
                                 )
                             })
                             .when(!is_disabled, |row| {
@@ -1726,26 +1715,26 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
         .gap_2()
         .rounded(px(15.0))
         .border(px(1.0))
-        .border_color(create_design_rule())
-        .bg(create_design_background())
+        .border_color(super::controls::BORDER)
+        .bg(super::controls::PANEL)
         .style_when(
             || !create_is_compact(),
             |style| {
                 style
-                    .bg(create_design_background())
+                    .bg(super::controls::PANEL)
                     .rounded(px(10.0))
                     .border(px(0.0))
                     .ring(px(1.0))
-                    .ring_color(create_design_rule())
+                    .ring_color(super::controls::BORDER)
             },
         )
-        .text_color(rgb(0xf5f5f5))
+        .text_color(palette::NEUTRAL.shade(100))
         .focus_visible(|style| {
-            let style = style.border_color(rgb(0xa3a3a3)).ring(px(2.0));
+            let style = style.border_color(palette::NEUTRAL.shade(400)).ring(px(2.0));
             if create_is_compact() {
                 style
             } else {
-                style.ring_color(rgb(0xa3a3a3))
+                style.ring_color(nsh_base::theme().ring)
             }
         })
         .child(
@@ -1763,11 +1752,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                     })
                     .text_xs()
                     .text_color(|| {
-                        rgb(if create_is_compact() {
-                            0xa3a3a3
-                        } else {
-                            0xa1a1a1
-                        })
+                        palette::NEUTRAL.shade(400)
                     }),
                 )
                 .child(
@@ -1808,11 +1793,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                         Field::BaseColor | Field::Theme | Field::ChartColor => {
                             let dot = view().size(px(16.0)).rounded_full();
                             if preset.choice(field).0 == "neutral" {
-                                return dot.bg(rgb(if create_is_compact() {
-                                    0xa3a3a3
-                                } else {
-                                    0xa1a1a1
-                                }));
+                                return dot.bg(palette::NEUTRAL.shade(400));
                             }
                             let palette = Theme::from_json(&preset.theme().to_string())
                                 .expect("valid bundled theme");
@@ -1848,7 +1829,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                             view().child(
                                 canvas(
                                     Painter::new()
-                                        .stroke_style(rgb(0xf5f5f5))
+                                        .stroke_style(palette::NEUTRAL.shade(100))
                                         .line_width(1.5)
                                         .line_cap(LineCap::Round)
                                         .stroke_svg(path),
@@ -1861,7 +1842,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                             .h(px(12.0))
                             .rounded(px(4.0))
                             .border(px(1.0))
-                            .border_color(rgb(0xf5f5f5)),
+                            .border_color(palette::NEUTRAL.shade(100)),
                     }
                 })),
         )
@@ -1979,7 +1960,7 @@ fn preview(
                         .text_base()
                         .line_height(px(24.0))
                         .font_family(body)
-                        .text_color(rgb(if dark { 0xffffff } else { 0x000000 })),
+                        .text_color(if dark { palette::WHITE } else { palette::BLACK }),
                 ),
             );
     }

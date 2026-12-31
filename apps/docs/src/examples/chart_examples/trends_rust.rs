@@ -2,6 +2,7 @@ use components::{
     card::{Card, CardContent, CardDescription, CardHeader, CardTitle},
     chart::{ChartConfig, ChartContainer, ChartIndicator, ChartKind, ChartRow, ChartSeries},
 };
+use nsh_core::element::palette;
 use nsh_core::prelude::*;
 
 pub fn line() -> impl IntoElement {
@@ -43,7 +44,7 @@ fn monthly_trend(
     let config = ChartConfig::new([ChartSeries::new(
         "desktop",
         "Desktop",
-        AdaptiveColor::new(rgb(0x2563eb), rgb(0x60a5fa)),
+        AdaptiveColor::new(palette::BLUE.shade(600), palette::BLUE.shade(400)),
     )]);
     Card::new()
         .header(

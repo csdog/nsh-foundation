@@ -7,6 +7,7 @@ use components::{
     },
 };
 use nsh_base::theme;
+use nsh_core::element::palette;
 use nsh_core::{AccessibilityState, prelude::*};
 
 const MONTHLY: [(f64, f64); 6] = [
@@ -348,14 +349,14 @@ fn config(desktop: &'static str, mobile: &'static str, themed: bool) -> ChartCon
             if themed {
                 theme().chart_2
             } else {
-                rgb(0x2563eb).into()
+                palette::BLUE.shade(600).into()
             }
         }),
         ChartSeries::new("mobile", mobile, move || {
             if themed {
                 theme().chart_1
             } else {
-                rgb(0x60a5fa).into()
+                palette::BLUE.shade(400).into()
             }
         }),
     ])

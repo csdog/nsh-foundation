@@ -1,4 +1,5 @@
 use components::badge::Badge;
+use nsh_core::element::palette;
 use nsh_core::prelude::*;
 
 pub fn preview() -> impl IntoElement {
@@ -6,28 +7,28 @@ pub fn preview() -> impl IntoElement {
     for (label, background, foreground) in [
         (
             "Blue",
-            AdaptiveColor::rgb(0xeff6ff, 0x172554),
-            AdaptiveColor::rgb(0x1d4ed8, 0x93c5fd),
+            AdaptiveColor::new(palette::BLUE.shade(50), palette::BLUE.shade(950)),
+            AdaptiveColor::new(palette::BLUE.shade(700), palette::BLUE.shade(300)),
         ),
         (
             "Green",
-            AdaptiveColor::rgb(0xf0fdf4, 0x052e16),
-            AdaptiveColor::rgb(0x15803d, 0x86efac),
+            AdaptiveColor::new(palette::GREEN.shade(50), palette::GREEN.shade(950)),
+            AdaptiveColor::new(palette::GREEN.shade(700), palette::GREEN.shade(300)),
         ),
         (
             "Sky",
-            AdaptiveColor::rgb(0xf0f9ff, 0x082f49),
-            AdaptiveColor::rgb(0x0369a1, 0x7dd3fc),
+            AdaptiveColor::new(palette::SKY.shade(50), palette::SKY.shade(950)),
+            AdaptiveColor::new(palette::SKY.shade(700), palette::SKY.shade(300)),
         ),
         (
             "Purple",
-            AdaptiveColor::rgb(0xfaf5ff, 0x3b0764),
-            AdaptiveColor::rgb(0x7e22ce, 0xd8b4fe),
+            AdaptiveColor::new(palette::PURPLE.shade(50), palette::PURPLE.shade(950)),
+            AdaptiveColor::new(palette::PURPLE.shade(700), palette::PURPLE.shade(300)),
         ),
         (
             "Red",
-            AdaptiveColor::rgb(0xfef2f2, 0x450a0a),
-            AdaptiveColor::rgb(0xb91c1c, 0xfca5a5),
+            AdaptiveColor::new(palette::RED.shade(50), palette::RED.shade(950)),
+            AdaptiveColor::new(palette::RED.shade(700), palette::RED.shade(300)),
         ),
     ] {
         row = row.child(Badge::new(label).colors(background, foreground));

@@ -1,4 +1,7 @@
-use nsh_core::prelude::ElementRef;
+use nsh_core::{
+    element::palette,
+    prelude::{ElementRef, Rgba},
+};
 use std::sync::OnceLock;
 
 use syntect::{
@@ -169,10 +172,20 @@ struct Ansi {
 
 impl Ansi {
     fn line(&mut self, mut line: &str) -> Vec<Token> {
-        const COLORS: [u32; 8] = [
-            0x555555ff, 0xdc2626ff, 0x15803dff, 0xa16207ff, 0x2563ebff, 0xa21cafff, 0x0e7490ff,
-            0x737373ff,
-        ];
+        static COLORS: OnceLock<[u32; 8]> = OnceLock::new();
+        let colors = COLORS.get_or_init(|| {
+            [
+                palette::NEUTRAL.shade(600),
+                palette::RED.shade(600),
+                palette::GREEN.shade(700),
+                palette::YELLOW.shade(700),
+                palette::BLUE.shade(600),
+                palette::FUCHSIA.shade(700),
+                palette::CYAN.shade(700),
+                palette::NEUTRAL.shade(500),
+            ]
+            .map(|color| u32::from(Rgba::from(color)))
+        });
         let mut tokens = Vec::new();
         let mut push = |text: &str, state: &Ansi| {
             if !text.is_empty() {
@@ -194,9 +207,9 @@ impl Ansi {
                     0 => *self = Self::default(),
                     2 => self.dim = true,
                     22 => self.dim = false,
-                    30..=37 => self.color = Some(COLORS[code - 30]),
+                    30..=37 => self.color = Some(colors[code - 30]),
                     39 => self.color = None,
-                    90..=97 => self.color = Some(COLORS[code - 90]),
+                    90..=97 => self.color = Some(colors[code - 90]),
                     _ => {}
                 }
             }

@@ -15,6 +15,7 @@ use components::{
         dropdown_menu_label, dropdown_menu_separator,
     },
 };
+use nsh_core::element::palette;
 use nsh_core::{
     AccessibilityCurrent,
     element::{ImageSrc, LayoutDirection, StyleRefinement, reactive::Owner},
@@ -114,11 +115,11 @@ const TEAMS: [(&str, &str, &str); 3] = [
 ];
 
 fn sidebar_fill() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xfafafa), rgb(0x171717))
+    nsh_base::theme().muted
 }
 
 fn highlight() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xf2f2f2), rgb(0x262626))
+    nsh_base::theme().secondary
 }
 
 fn text_line(label: impl IntoReactive<SharedString>) -> Text {
@@ -171,8 +172,11 @@ fn primary_badge(icon: CanvasView) -> View {
         .rounded(px(8.0))
         .items_center()
         .justify_center()
-        .bg(AdaptiveColor::rgb(0x171717, 0x1447e6))
-        .text_color(rgb(0xfafafa))
+        .bg(AdaptiveColor::new(
+            palette::NEUTRAL.shade(900),
+            palette::BLUE.shade(700),
+        ))
+        .text_color(palette::NEUTRAL.shade(50))
         .child(icon.accessibility_elements_hidden(true))
 }
 
@@ -495,7 +499,7 @@ fn navigation(
                     .border(px(1.0))
                     .rounded(px(12.0))
                     .shadow_sm()
-                    .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x2e2e2e)))
+                    .border_color(nsh_base::theme().border)
             } else if layout == Layout::Right {
                 style.border_l(px(1.0)).border_color(border())
             } else {
@@ -605,9 +609,7 @@ fn navigation(
 }
 
 fn placeholder_style(style: StyleRefinement) -> StyleRefinement {
-    style
-        .rounded(px(12.0))
-        .bg(AdaptiveColor::new(rgb(0xfafafa), rgb(0x181818)))
+    style.rounded(px(12.0)).bg(nsh_base::theme().muted)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -897,7 +899,7 @@ pub(super) fn surface(
                 .child(
                     view()
                         .flex_1()
-                        .bg(rgb(0x000000).opacity(0.45))
+                        .bg(palette::BLACK.opacity(0.45))
                         .on_press(move || state.close_compact()),
                 )
         }))

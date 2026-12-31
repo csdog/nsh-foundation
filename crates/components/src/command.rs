@@ -1,6 +1,7 @@
 //! Rhea command palettes backed by Native Shell's searchable list.
 
 use nsh_base::{command, dialog, theme};
+use nsh_core::element::palette;
 use nsh_core::{element::LayoutDirection, prelude::*};
 
 pub use nsh_base::{CommandEntry, CommandItem};
@@ -211,7 +212,7 @@ impl IntoElement for CommandDialog {
                     view()
                         .absolute()
                         .inset_0()
-                        .bg(hsla(0.0, 0.0, 0.0, 0.30))
+                        .bg(palette::BLACK.opacity(0.30))
                         .backdrop_blur(px(4.0)),
                 )
                 .child(

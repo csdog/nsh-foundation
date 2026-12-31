@@ -1,6 +1,7 @@
 //! Rhea edge-aligned modal panels built on Native Shell's dialog host.
 
 use nsh_base::{dialog, theme};
+use nsh_core::element::palette;
 use nsh_core::{element::LayoutDirection, keymap::When, platform::Os, prelude::*};
 
 use crate::{
@@ -319,7 +320,7 @@ impl SheetContent {
         let overlay = view()
             .absolute()
             .inset_0()
-            .bg(hsla(0.0, 0.0, 0.0, 0.30))
+            .bg(palette::BLACK.opacity(0.30))
             .backdrop_blur(px(8.0))
             .bind_opacity(&overlay_fade)
             .focusable(false)

@@ -1,6 +1,7 @@
 //! Composable Native Shell Drawer parts sharing one controlled Rust state.
 
 use nsh_base::{dialog, theme};
+use nsh_core::element::palette;
 use nsh_core::{
     TransformOrigin,
     element::{
@@ -421,7 +422,9 @@ impl DrawerOverlay {
                 let style = style.absolute().inset_0().pointer_events(events);
                 if modal {
                     // Match the Rhea drawer overlay.
-                    style.bg(hsla(0.0, 0.0, 0.0, 0.30)).backdrop_blur(px(8.0))
+                    style
+                        .bg(palette::BLACK.opacity(0.30))
+                        .backdrop_blur(px(8.0))
                 } else {
                     style
                 }

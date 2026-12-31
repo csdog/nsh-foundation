@@ -148,23 +148,23 @@ fn preview_width(size: Signal<Option<f32>>) -> f32 {
 }
 
 fn background() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xffffff), rgb(0x0a0a0a))
+    nsh_base::theme().background
 }
 
 fn foreground() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0x0a0a0a), rgb(0xfafafa))
+    nsh_base::theme().foreground
 }
 
 fn muted() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0x737373), rgb(0xa3a3a3))
+    nsh_base::theme().muted_foreground
 }
 
 fn secondary() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xf2f2f2), rgb(0x262626))
+    nsh_base::theme().secondary
 }
 
 fn border() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x292929))
+    nsh_base::theme().border
 }
 
 fn button(label: &'static str, variant: ButtonVariant) -> Button {
@@ -178,8 +178,8 @@ fn button(label: &'static str, variant: ButtonVariant) -> Button {
                 .font_weight(FontWeight::MEDIUM);
             match variant {
                 ButtonVariant::Default => style
-                    .bg(AdaptiveColor::new(rgb(0x080808), rgb(0xfafafa)))
-                    .text_color(AdaptiveColor::new(rgb(0xfafafa), rgb(0x080808))),
+                    .bg(nsh_base::theme().primary)
+                    .text_color(nsh_base::theme().primary_foreground),
                 ButtonVariant::Secondary => style.bg(secondary()).text_color(foreground()),
                 _ => style.text_color(foreground()),
             }
@@ -350,12 +350,9 @@ fn gallery(
                                             .w_full()
                                             .items_center()
                                             .style_when(thumbnail_gallery, |row| {
-                                                row.mt(px(48.0)).py(px(24.0)).bg(
-                                                    AdaptiveColor::new(
-                                                        rgb(0xfcfcfc),
-                                                        rgb(0x0f0f0f),
-                                                    ),
-                                                )
+                                                row.mt(px(48.0))
+                                                    .py(px(24.0))
+                                                    .bg(nsh_base::theme().muted)
                                             })
                                             .style_when(
                                                 || !thumbnail_gallery(),
@@ -371,10 +368,7 @@ fn gallery(
                                                 .style_with(|style| {
                                                     style
                                                         .font_family(GEIST)
-                                                        .bg(AdaptiveColor::new(
-                                                            rgb(0xffffff),
-                                                            rgb(0x191919),
-                                                        ))
+                                                        .bg(nsh_base::theme().card)
                                                         .border_color(border())
                                                         .shadow_xs()
                                                 })
@@ -394,7 +388,7 @@ fn gallery(
                                         .justify_center()
                                         .min_h(move || px(if wide_footer() { 96.0 } else { 56.0 }))
                                         .px(move || px(if wide_footer() { 24.0 } else { 16.0 }))
-                                        .bg(AdaptiveColor::new(rgb(0xfcfcfc), rgb(0x0f0f0f)))
+                                        .bg(nsh_base::theme().muted)
                                         .child(project_credits()),
                                 ),
                         ),
@@ -606,8 +600,8 @@ fn hero(
     open_trace: impl Fn() + 'static,
 ) -> View {
     let wide = || window().width.0 >= 1280.0;
-    let secondary_background = AdaptiveColor::rgb(0xf5f5f5, 0x262626);
-    let secondary_text = AdaptiveColor::rgb(0x171717, 0xfafafa);
+    let secondary_background = nsh_base::theme().secondary;
+    let secondary_text = nsh_base::theme().secondary_foreground;
     let compact_copy = || window().width.0 < 640.0;
     let spacing = || {
         px(match window().width.0 {
@@ -647,7 +641,7 @@ fn hero(
                 .role(AccessibilityRole::Header)
                 .font_family(GEIST)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(AdaptiveColor::rgb(0x000000, 0xe5e5e5))
+                .text_color(nsh_base::theme().foreground)
                 .text_center()
                 .style_when(narrow, |style| style.translate_y(px(-1.0)))
                 .text_size(move || px(if wide() { 48.0 } else { 30.0 }))
@@ -665,7 +659,7 @@ fn hero(
                 .mt(move || px(if wide() { 16.0 } else { 8.0 }))
                 .max_w(px(540.0))
                 .font_family(GEIST)
-                .text_color(AdaptiveColor::rgb(0x000000, 0xfafafa))
+                .text_color(nsh_base::theme().foreground)
                 .text_center()
                 .translate_y(px(-1.0))
                 .text_size(move || px(if compact_copy() { 16.0 } else { 18.0 }))
@@ -686,8 +680,8 @@ fn hero(
                                 .h(move || px(if compact_copy() { 33.0 } else { 35.0 }))
                                 .px(px(12.0))
                                 .font_family(GEIST)
-                                .bg(AdaptiveColor::rgb(0x000000, 0xe5e5e5))
-                                .text_color(AdaptiveColor::rgb(0xfafafa, 0x171717))
+                                .bg(nsh_base::theme().primary)
+                                .text_color(nsh_base::theme().primary_foreground)
                         })
                         .on_press(move || reveal_categories(categories)),
                 )
@@ -748,7 +742,7 @@ fn category_bar(
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(move || {
                             if category() == item {
-                                AdaptiveColor::rgb(0x000000, 0xfafafa)
+                                nsh_base::theme().foreground
                             } else {
                                 muted()
                             }
@@ -806,8 +800,8 @@ fn category_bar(
                             .h(px(32.0))
                             .mr(px(16.0))
                             .font_family(GEIST)
-                            .bg(AdaptiveColor::rgb(0xf5f5f5, 0x262626))
-                            .text_color(AdaptiveColor::rgb(0x171717, 0xfafafa))
+                            .bg(nsh_base::theme().secondary)
+                            .text_color(nsh_base::theme().foreground)
                     })
                     .on_press(move || {
                         select(Category::Sidebar);
@@ -838,23 +832,23 @@ fn preview_tab(label: &'static str, code: bool, show_code: Signal<bool>) -> View
                 .text_size(px(12.0))
                 .bg(move || {
                     if show_code.get() == code {
-                        AdaptiveColor::new(rgb(0xffffff), rgb(0x2f2f2f))
+                        nsh_base::theme().popover
                     } else {
                         AdaptiveColor::TRANSPARENT
                     }
                 })
                 .border_color(move || {
                     if show_code.get() == code {
-                        AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x444444))
+                        nsh_base::theme().input
                     } else {
                         AdaptiveColor::TRANSPARENT
                     }
                 })
                 .text_color(move || {
                     if show_code.get() == code {
-                        AdaptiveColor::rgb(0x000000, 0xfafafa)
+                        nsh_base::theme().foreground
                     } else {
-                        AdaptiveColor::rgb(0x666666, 0xa1a1a1)
+                        nsh_base::theme().muted_foreground
                     }
                 })
         })
@@ -928,8 +922,8 @@ fn open_in_v0(address: &'static str) -> View {
                 .px(px(10.0))
                 .border(px(0.0))
                 .font_family(GEIST)
-                .bg(AdaptiveColor::rgb(0x000000, 0xe5e5e5))
-                .text_color(AdaptiveColor::rgb(0xfafafa, 0x171717))
+                .bg(nsh_base::theme().primary)
+                .text_color(nsh_base::theme().primary_foreground)
         })
         .href(address)
 }
@@ -1037,7 +1031,7 @@ fn example_card(block: Block) -> View {
                         .w(px(1.0))
                         .h(px(16.0))
                         .flex_shrink_0()
-                        .bg(AdaptiveColor::rgb(0xe5e5e5, 0x222323))
+                        .bg(nsh_base::theme().border)
                 };
                 let mut devices = view()
                     .test_id("blocks-preview-widths")
@@ -1066,13 +1060,13 @@ fn example_card(block: Block) -> View {
                                     .border(px(0.0))
                                     .text_color(move || {
                                         if selected() {
-                                            AdaptiveColor::rgb(0x171717, 0xfafafa)
+                                            nsh_base::theme().primary
                                         } else {
-                                            AdaptiveColor::rgb(0x000000, 0xffffff)
+                                            nsh_base::theme().foreground
                                         }
                                     })
                                     .bg(move || {
-                                        if selected() { AdaptiveColor::rgb(0xf5f5f5, 0x404040) } else { AdaptiveColor::TRANSPARENT }
+                                        if selected() { nsh_base::theme().accent } else { AdaptiveColor::TRANSPARENT }
                                     })
                             })
                             .on_press(move || size.set(width))
@@ -1090,7 +1084,7 @@ fn example_card(block: Block) -> View {
                             .variant(ButtonVariant::Ghost)
                             .size(ButtonSize::IconExtraSmall)
                             .radius(6.0)
-                            .style_with(|style| style.border(px(0.0)).text_color(AdaptiveColor::rgb(0x000000, 0xffffff)))
+                            .style_with(|style| style.border(px(0.0)).text_color(nsh_base::theme().foreground))
                             .icon_start(toolbar_icon(
                                 "M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2 M8 8h8a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z",
                             ))
@@ -1103,7 +1097,7 @@ fn example_card(block: Block) -> View {
                             .variant(ButtonVariant::Ghost)
                             .size(ButtonSize::IconExtraSmall)
                             .radius(6.0)
-                            .style_with(|style| style.border(px(0.0)).text_color(AdaptiveColor::rgb(0x000000, 0xffffff)))
+                            .style_with(|style| style.border(px(0.0)).text_color(nsh_base::theme().foreground))
                             .icon_start(toolbar_icon(
                                 "M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8 M21 3v5h-5",
                             ))
@@ -1139,7 +1133,7 @@ fn example_card(block: Block) -> View {
                                             .flex_shrink_0()
                                             .p_1()
                                             .rounded(px(10.0))
-                                            .bg(AdaptiveColor::rgb(0xf5f5f5, 0x262626))
+                                            .bg(nsh_base::theme().secondary)
                                             .child(preview_tab("Preview", false, show_code))
                                             .child(preview_tab("Code", true, show_code)),
                                     )
@@ -1148,7 +1142,7 @@ fn example_card(block: Block) -> View {
                                         text(block.description)
                                             .font_family(GEIST)
                                             .font_weight(FontWeight::MEDIUM)
-                                            .text_color(AdaptiveColor::rgb(0x000000, 0xffffff))
+                                            .text_color(nsh_base::theme().foreground)
                                             .text_sm()
                                             .truncate()
                                             .min_w(px(0.0)),
@@ -1184,8 +1178,8 @@ fn example_card(block: Block) -> View {
                                                 .px(px(10.0))
                                                 .gap(px(4.0))
                                                 .font_family(GEIST)
-                                                .bg(AdaptiveColor::rgb(0xffffff, 0x151515))
-                                                .text_color(AdaptiveColor::rgb(0x000000, 0xffffff))
+                                                .bg(nsh_base::theme().card)
+                                                .text_color(nsh_base::theme().foreground)
                                                 .border_color(border())
                                         })
                                         .on_press(

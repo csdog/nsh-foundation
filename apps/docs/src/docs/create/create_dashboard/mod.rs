@@ -9,6 +9,7 @@ use components::{
     slider::Slider,
 };
 use nsh_base::{Theme, menu, menu_item, table, table_body, table_cell, table_row};
+use nsh_core::element::palette;
 use nsh_core::{
     Hsla,
     element::{LayoutDirection, announce_for_accessibility, input},
@@ -992,7 +993,7 @@ fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> Vie
                                     .tabular_nums()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .when(amount.starts_with('+'), |value| {
-                                        value.text_color(rgb(0x00bc7d))
+                                        value.text_color(palette::EMERALD.shade(500))
                                     }),
                             ),
                         ),
@@ -1279,7 +1280,7 @@ fn claimable_balance(style: &DashboardStyle<'_>) -> View {
                         .rounded_full()
                         .border(px(1.0))
                         .border_color(border)
-                        .child(view().size(px(8.0)).rounded_full().bg(rgb(0xf0b100)))
+                        .child(view().size(px(8.0)).rounded_full().bg(palette::YELLOW.shade(500)))
                         .child(
                             text("Pending Setup")
                                 .text_size(px(12.0 * style.scale))

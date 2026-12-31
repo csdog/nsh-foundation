@@ -1,4 +1,5 @@
 use nsh_base::{ScrollbarMode, scrollbar};
+use nsh_core::element::palette;
 use nsh_core::{Hsla, element::LayoutDirection, geometry::Axis, platform::Os, prelude::*};
 
 const DESKTOP_SCROLLBAR_HEIGHT: f32 = 15.0;
@@ -66,8 +67,16 @@ impl PreviewCanvas {
         let has_scrollbar = !isolated && os() == Os::Web && is_desktop();
         let horizontal = element_ref();
         let remaining = signal(f32::INFINITY);
-        let track = if dark { rgb(0x2c2c2c) } else { rgb(0xfcfcfc) };
-        let thumb = if dark { rgb(0x9f9f9f) } else { rgb(0x8b8b8b) };
+        let track = if dark {
+            palette::NEUTRAL.shade(800)
+        } else {
+            palette::NEUTRAL.shade(50)
+        };
+        let thumb = if dark {
+            palette::NEUTRAL.shade(400)
+        } else {
+            palette::NEUTRAL.shade(500)
+        };
         view()
             .key(id)
             .relative()

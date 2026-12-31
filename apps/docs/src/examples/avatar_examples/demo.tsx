@@ -5,7 +5,7 @@ export function Example() {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
       <Avatar name="@shadcn" src="asset:/@docs/avatar-shadcn.jpg" fallback="CN" />
-      <Avatar name="@evilrabbit" src="asset:/@docs/avatar-evilrabbit.png" fallback="ER" badgeStatus="Online" badgeColor="#16a34a" />
+      <Avatar name="@evilrabbit" src="asset:/@docs/avatar-evilrabbit.png" fallback="ER" badgeStatus="Online" badgeClass="bg-green-600 dark:bg-green-800" />
       <AvatarGroup>
         <Avatar name="@shadcn" src="asset:/@docs/avatar-shadcn.jpg" fallback="CN" grayscale />
         <Avatar name="@maxleiter" src="asset:/@docs/avatar-maxleiter.png" fallback="LR" grayscale />

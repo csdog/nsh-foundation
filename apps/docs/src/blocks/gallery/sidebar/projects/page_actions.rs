@@ -1,5 +1,6 @@
 //! The bounded page actions popover shown by the Sidebar 10 example.
 
+use nsh_core::element::palette;
 use nsh_core::{Checked, PointerEvents, keyboard::KeyCapture, keymap::Keystroke, prelude::*};
 
 use super::{Projects, highlight, row, text_line};
@@ -165,8 +166,8 @@ impl PageActions {
                     .label("Page actions")
                     .rounded(px(8.0))
                     .border(px(1.0))
-                    .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x2e2e2e)))
-                    .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x171717)))
+                    .border_color(nsh_base::theme().border)
+                    .bg(nsh_base::theme().popover)
                     .shadow_md()
                     .on_mouse_enter(move |_: &MouseEvent| self.initial_focus.set(false))
                     .capture_keys(KeyCapture::keys(Keystroke::parse("escape", os())))
@@ -191,8 +192,10 @@ impl PageActions {
                                         })
                                         .children(items.iter().map(move |&(title, path)| {
                                             let first = title == "Customize Page";
-                                            let ring =
-                                                AdaptiveColor::new(rgb(0xa1a1a1), rgb(0x525252));
+                                            let ring = AdaptiveColor::new(
+                                                palette::NEUTRAL.shade(400),
+                                                palette::NEUTRAL.shade(600),
+                                            );
                                             row()
                                                 .accessibility_label(title)
                                                 .child(toolbar_icon(path))

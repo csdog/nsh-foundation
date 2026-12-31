@@ -1,5 +1,6 @@
 //! The Dashboard's item-aligned Reviewer list on the Web.
 
+use nsh_core::element::palette;
 use std::sync::Arc;
 
 use nsh_core::{AccessibilityValue, element::StyleRefinement, keymap::Keystroke, prelude::*};
@@ -52,9 +53,14 @@ pub(super) fn picker(
                 .label("Reviewer")
                 .focusable(true)
                 .style_with(|style| style.shadow_xs())
-                .hover(|style| style.bg(AdaptiveColor::new(rgba(0x00000000), rgba(0xffffff13))))
+                .hover(|style| {
+                    style.bg(AdaptiveColor::new(
+                        transparent_black(),
+                        palette::WHITE.opacity(19.0 / 255.0),
+                    ))
+                })
                 .focus_visible(move |style| {
-                    let ring = AdaptiveColor::new(rgb(0xa1a1a1), rgb(0x737373));
+                    let ring = nsh_base::theme().ring;
                     style
                         .border_color(move || {
                             if active.with(Option::is_some) {
@@ -169,7 +175,7 @@ pub(super) fn picker(
                             .style_with(option_style)
                             .style_when(
                                 move || active.get() == Some(index),
-                                |style| style.bg(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x404040))),
+                                |style| style.bg(nsh_base::theme().accent),
                             )
                             .when(index == cover, |option| {
                                 option.on_layout(move |_: &Bounds<Points>| {
@@ -216,7 +222,7 @@ fn popup_style(style: StyleRefinement) -> StyleRefinement {
         .p_1()
         .rounded(px(8.0))
         .border(px(1.0))
-        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x2f2f2f)))
+        .border_color(nsh_base::theme().border)
         .bg(paper())
         .shadow_md()
 }

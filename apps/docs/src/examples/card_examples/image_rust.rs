@@ -4,6 +4,7 @@ use components::{
     button::Button,
     card::{Card, CardAction, CardDescription, CardFooter, CardHeader, CardTitle},
 };
+use nsh_core::element::palette;
 use nsh_core::prelude::*;
 
 pub fn preview() -> impl IntoElement {
@@ -22,7 +23,7 @@ pub fn preview() -> impl IntoElement {
                     .brightness(0.6)
                     .style_when(dark, |style| style.brightness(0.4)),
             )
-            .child(view().absolute().inset_0().bg(hsla(0.0, 0.0, 0.0, 0.35))),
+            .child(view().absolute().inset_0().bg(palette::BLACK.opacity(0.35))),
     );
     Card::new()
         .media(cover.test_id("card-event-cover"))

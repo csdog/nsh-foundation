@@ -1,6 +1,7 @@
 //! Composable Rhea dialog parts backed by Native Shell's modal.
 
 use nsh_base::dialog;
+use nsh_core::element::palette;
 use nsh_core::{element::LayoutDirection, keymap::When, prelude::*};
 
 use crate::theme::theme;
@@ -213,7 +214,7 @@ impl DialogOverlay {
             view()
                 .absolute()
                 .inset_0()
-                .bg(hsla(0.0, 0.0, 0.0, 0.30))
+                .bg(palette::BLACK.opacity(0.30))
                 .backdrop_blur(px(8.0))
                 .focusable(false)
                 .test_id("dialog-overlay")

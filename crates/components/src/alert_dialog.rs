@@ -1,7 +1,10 @@
 //! Composable confirmation dialogs with Native Shell modal semantics.
 
 use nsh_base::{dialog, theme};
-use nsh_core::{element::LayoutDirection, prelude::*};
+use nsh_core::{
+    element::{LayoutDirection, palette},
+    prelude::*,
+};
 
 use crate::{
     dialog::modal_trigger,
@@ -94,7 +97,7 @@ impl IntoElement for AlertDialogContent {
                     view()
                         .absolute()
                         .inset_0()
-                        .bg(hsla(0.0, 0.0, 0.0, 0.30))
+                        .bg(palette::BLACK.opacity(0.30))
                         .backdrop_blur(px(8.0))
                         .test_id("alert-dialog-backdrop"),
                 )

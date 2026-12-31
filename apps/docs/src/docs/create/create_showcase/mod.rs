@@ -187,7 +187,7 @@ impl ShowcaseStyle<'_> {
                 self.color(self.palette.secondary_foreground),
             ),
             _ => (
-                hsla(0.0, 0.0, 0.0, 0.0),
+                transparent_black(),
                 self.color(self.palette.card_foreground),
             ),
         };

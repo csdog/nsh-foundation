@@ -1,4 +1,5 @@
 use components::button::{Button, ButtonSize, ButtonVariant, button};
+use nsh_core::element::palette;
 use nsh_core::{
     AccessibilityCurrent,
     element::{StyleRefinement, reactive::Owner},
@@ -17,7 +18,7 @@ fn panel_style(style: StyleRefinement) -> StyleRefinement {
     style
         .rounded(px(10.0))
         .border(px(1.0))
-        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x232323)))
+        .border_color(nsh_base::theme().border)
         .bg(background())
         .shadow_lg()
         .overflow_hidden()
@@ -30,7 +31,7 @@ fn navigation(section: Signal<&'static str>) -> View {
         .w(px(256.0))
         .flex_shrink_0()
         .min_h(px(0.0))
-        .bg(AdaptiveColor::new(rgb(0xfafafa), rgb(0x171717)))
+        .bg(nsh_base::theme().muted)
         .child(
             scroll()
                 .flex_1()
@@ -52,7 +53,7 @@ fn navigation(section: Signal<&'static str>) -> View {
                                 .text_color(foreground())
                                 .bg(move || {
                                     if selected() {
-                                        AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626))
+                                        nsh_base::theme().secondary
                                     } else {
                                         AdaptiveColor::TRANSPARENT
                                     }
@@ -135,7 +136,7 @@ pub(in crate::blocks::gallery) fn preview(
                         .test_id("blocks-settings-backdrop")
                         .absolute()
                         .inset_0()
-                        .bg(rgb(0x000000).opacity(0.5))
+                        .bg(palette::BLACK.opacity(0.5))
                         .on_press(dismiss)
                         .accessibility_elements_hidden(true),
                 )
@@ -199,10 +200,7 @@ pub(in crate::blocks::gallery) fn preview(
                                                     .max_w(px(768.0))
                                                     .aspect_ratio(16.0 / 9.0)
                                                     .rounded(px(14.0))
-                                                    .bg(AdaptiveColor::new(
-                                                        rgb(0xfafafa),
-                                                        rgb(0x181818),
-                                                    ))
+                                                    .bg(nsh_base::theme().muted)
                                             },
                                         ))),
                                 ),
