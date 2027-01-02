@@ -1,5 +1,6 @@
 import { View, Text, signal, windowSize } from "nsh";
 import { Icon } from "nsh-icon";
+import { Plus } from "nsh-icon-lucide";
 import { Avatar, AvatarGroup, Button, Item } from "nsh-foundation/native";
 
 export function Example() {
@@ -26,7 +27,7 @@ export function Example() {
             accessibilityLabel="Invite Evil Rabbit"
             onPress={() => status.set("Invite selected · Evil Rabbit")}
           >
-            <Icon icon="asset:/@docs/lucide/plus.svg" />
+            <Icon icon={Plus} />
           </Button>
         }
       />

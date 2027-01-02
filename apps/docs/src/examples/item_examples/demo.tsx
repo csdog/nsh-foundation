@@ -1,6 +1,7 @@
 import { View, Text, signal } from "nsh";
 import { Link } from "nsh/base";
 import { Icon } from "nsh-icon";
+import { BadgeCheck, ChevronRight } from "nsh-icon-lucide";
 import { Button, Item } from "nsh-foundation/native";
 
 export function Example() {
@@ -29,8 +30,8 @@ export function Example() {
           variant="outline"
           size="small"
           title="Your profile has been verified."
-          media={<Icon icon="asset:/@docs/lucide/badge-check.svg" size={20} />}
-          actions={<Icon icon="asset:/@docs/lucide/chevron-right.svg" />}
+          media={<Icon icon={BadgeCheck} size={20} />}
+          actions={<Icon icon={ChevronRight} />}
         />
       </Link>
       {selected() && (

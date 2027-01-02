@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/components", "crates/rsx-macro", "apps/docs"]
+members = ["crates/components", "crates/foundation-core", "crates/highlight", "crates/rsx-macro", "apps/docs"]
 resolver = "3"
 
 [workspace.package]
@@ -13,3 +13,21 @@ nsh-base = "=0.11.1"
 nsh-engine = { version = "=0.11.1", default-features = false }
 nsh-testing = { version = "=0.11.1", default-features = false }
 chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+codegen-units = 16
+opt-level = 3
+
+[profile.dev]
+split-debuginfo = "unpacked"
+opt-level = 0
+debug = false
+
+# Beta containers use dev compilation settings without shipping debug symbols.
+[profile.release-fast]
+inherits = "dev"
+codegen-units = 256
+debug = false
+strip = "symbols"

@@ -7,6 +7,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+LIBRARY_CRATES = ("crates/components", "crates/foundation-core", "crates/highlight", "crates/rsx-macro")
 DOCS = ROOT / "apps/docs/src"
 SCHEMA = "https://ui.shadcn.com/schema"
 HOMEPAGE = "https://nsh-foundation.r8smtvbm6v.chatgpt.site"
@@ -55,7 +56,7 @@ def read_rows(path, pattern):
 
 def library_files():
     files = {"rust-toolchain.toml": (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")}
-    for crate in ("crates/components", "crates/rsx-macro"):
+    for crate in LIBRARY_CRATES:
         directory = ROOT / crate
         paths = [directory / "Cargo.toml", *sorted((directory / "src").rglob("*"))]
         for path in paths:
@@ -66,7 +67,7 @@ def library_files():
 
 def workspace(app=None):
     manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
-    members = ["crates/components", "crates/rsx-macro"]
+    members = list(LIBRARY_CRATES)
     if app:
         members.append(app)
     return re.sub(r"^members = .*", f"members = {json.dumps(members)}", manifest, count=1, flags=re.M)

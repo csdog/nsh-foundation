@@ -1,6 +1,7 @@
 import { View, Text, signal } from "nsh";
 import { Menu, MenuItem } from "nsh/base";
 import { Icon } from "nsh-icon";
+import { ChevronDown } from "nsh-icon-lucide";
 import { Avatar, Button, Item } from "nsh-foundation/native";
 
 export function Example() {
@@ -17,7 +18,7 @@ export function Example() {
         trigger={
           <Button variant="outline">
             <Text>Select</Text>
-            <Icon icon="asset:/@docs/lucide/chevron-down.svg" />
+            <Icon icon={ChevronDown} />
           </Button>
         }
         popupClass="bg-popover border border-border rounded-lg p-1 w-56"

@@ -535,6 +535,15 @@ impl Gallery {
         let dir = Path::new("src/docs/charts");
         let mut charts = Module::load(&dir.join("mod.rs"))?;
         let detail = Module::load(&dir.join("detail.rs"))?;
+        // Copied examples have no docs crate. Include just the color helpers
+        // referenced by each renderer, using the same source as the preview.
+        charts
+            .items
+            .extend(Module::load(Path::new("src/gallery_colors.rs"))?.items);
+        charts.imports.retain(|import| {
+            !matches!(&import.tree, UseTree::Path(p) if p.ident == "crate"
+                && matches!(&*p.tree, UseTree::Path(part) if part.ident == "gallery_colors"))
+        });
         charts.items.extend(detail.items);
         charts.imports.extend(
             detail

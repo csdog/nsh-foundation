@@ -1,3 +1,4 @@
+use super::ink;
 use components::{
     card::{Card, CardContent},
     chart::{
@@ -495,7 +496,7 @@ fn detail_heading(title: &'static str, description: &'static str) -> View {
                     .text_base()
                     .line_height(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(crate::gallery_colors::ink())
+                    .text_color(ink())
                     .translate_y(px(-1.0)),
             )
             .child(

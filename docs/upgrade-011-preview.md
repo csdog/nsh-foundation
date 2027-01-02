@@ -6,7 +6,7 @@
 
 [Preview](../crates/components/src/context_menu/context_menu_preview.rs) 在同一 Overlay 内测量 Trigger 和预览卡片的位置。原 Trigger 保留用于还原焦点，打开期间透明。预览卡片和菜单通过各自的弹簧动画从 Trigger 展开，开场时同步淡入半径固定为 6 px 的模糊背景。启用减少动态效果后直接显示目标状态并关闭模糊。
 
-NSH 0.11.1 的 [SharedResize::Layout](https://docs.rs/nsh-core/0.11.1/nsh_core/enum.SharedResize.html) 负责已配对的共享元素内部布局。共享动画要求在一次提交中释放源视图并挂载目标视图。这里源视图保持挂载，继续使用现有动画。iOS 的默认简单菜单仍由 UIKit 呈现，[自定义预览](../crates/components/src/context_menu.rs) 走上述应用内路径。
+NSH 0.11.1 的 [SharedResize::Layout](https://docs.rs/nsh-core/0.11.1/nsh_core/enum.SharedResize.html) 负责已配对的共享元素内部布局。共享动画要求在一次提交中释放源视图并挂载目标视图。这里源视图保持挂载，继续使用现有动画。iOS 的默认简单菜单仍由 UIKit 呈现，[自定义预览](../crates/components/src/context_menu/context_menu.rs) 走上述应用内路径。
 
 ## Web
 

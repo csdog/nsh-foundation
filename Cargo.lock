@@ -329,12 +329,29 @@ name = "components"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "components-core",
+ "components-highlight",
  "components-rsx-macro",
  "icu_calendar",
  "nsh-base",
  "nsh-core",
  "nsh-engine",
  "nsh-testing",
+]
+
+[[package]]
+name = "components-core"
+version = "0.1.0"
+dependencies = [
+ "nsh-base",
+ "nsh-core",
+]
+
+[[package]]
+name = "components-highlight"
+version = "0.1.0"
+dependencies = [
+ "nsh-core",
  "syntect",
  "two-face",
 ]
@@ -549,6 +566,7 @@ dependencies = [
  "nsh-core",
  "nsh-engine",
  "nsh-icon",
+ "nsh-icon-hugeicons",
  "nsh-icon-lucide",
  "nsh-icon-phosphor",
  "nsh-icon-remix",
@@ -1607,17 +1625,24 @@ dependencies = [
 [[package]]
 name = "nsh-icon"
 version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c00d480508e25545d1ca6bd0e629cf2a334479108089da7a28d8330ccc5d5b28"
+source = "git+https://github.com/csdog/nsh-icon.git?rev=badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c#badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c"
 dependencies = [
  "nsh-core",
 ]
 
 [[package]]
+name = "nsh-icon-hugeicons"
+version = "0.2.4"
+source = "git+https://github.com/csdog/nsh-icon.git?rev=badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c#badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c"
+dependencies = [
+ "nsh-core",
+ "nsh-icon",
+]
+
+[[package]]
 name = "nsh-icon-lucide"
 version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "51a28cff789bb4f16dea5f4ba40a0c0be676553d32ec0bef54c0b8019f940846"
+source = "git+https://github.com/csdog/nsh-icon.git?rev=badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c#badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c"
 dependencies = [
  "nsh-core",
  "nsh-icon",
@@ -1626,8 +1651,7 @@ dependencies = [
 [[package]]
 name = "nsh-icon-phosphor"
 version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c51bdfd9fc5552f023803c79aede7f3bd8137484d75b632220c644818b55a124"
+source = "git+https://github.com/csdog/nsh-icon.git?rev=badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c#badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c"
 dependencies = [
  "nsh-core",
  "nsh-icon",
@@ -1636,8 +1660,7 @@ dependencies = [
 [[package]]
 name = "nsh-icon-remix"
 version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f13eaf53c9f2ec99aca0a95d2aef270620aec8d6220c1f8e47e83a30dd00e385"
+source = "git+https://github.com/csdog/nsh-icon.git?rev=badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c#badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c"
 dependencies = [
  "nsh-core",
  "nsh-icon",
@@ -1646,8 +1669,7 @@ dependencies = [
 [[package]]
 name = "nsh-icon-tabler"
 version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a04139697c3f1d3a1465fe5767af8e1827a6292220945258592351ed44f5b81a"
+source = "git+https://github.com/csdog/nsh-icon.git?rev=badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c#badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c"
 dependencies = [
  "nsh-core",
  "nsh-icon",

@@ -1,5 +1,6 @@
 import { View } from "nsh";
 import { Icon } from "nsh-icon";
+import { Inbox } from "nsh-icon-lucide";
 import { Item } from "nsh-foundation/native";
 
 export function Example() {
@@ -8,7 +9,7 @@ export function Example() {
       <Item
         variant="outline"
         mediaVariant="icon"
-        media={<Icon icon="asset:/@docs/lucide/inbox.svg" />}
+        media={<Icon icon={Inbox} />}
         title="Default Size"
         description="The standard size for most use cases."
       />
@@ -16,7 +17,7 @@ export function Example() {
         variant="outline"
         size="small"
         mediaVariant="icon"
-        media={<Icon icon="asset:/@docs/lucide/inbox.svg" />}
+        media={<Icon icon={Inbox} />}
         title="Small Size"
         description="A compact size for dense layouts."
       />
@@ -24,7 +25,7 @@ export function Example() {
         variant="outline"
         size="extraSmall"
         mediaVariant="icon"
-        media={<Icon icon="asset:/@docs/lucide/inbox.svg" />}
+        media={<Icon icon={Inbox} />}
         title="Extra Small Size"
         description="The most compact size available."
       />

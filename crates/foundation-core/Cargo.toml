@@ -1,0 +1,9 @@
+[package]
+name = "components-core"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+nsh-core.workspace = true
+nsh-base.workspace = true
