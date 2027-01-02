@@ -1,5 +1,6 @@
 import { View, Text, signal } from "nsh";
 import { Icon } from "nsh-icon";
+import { ShieldAlert } from "nsh-icon-lucide";
 import { Button, Item } from "nsh-foundation/native";
 
 export function Example() {
@@ -9,7 +10,7 @@ export function Example() {
       <Item
         variant="outline"
         mediaVariant="icon"
-        media={<Icon icon="asset:/@docs/lucide/shield-alert.svg" />}
+        media={<Icon icon={ShieldAlert} />}
         title="Security Alert"
         description="New login detected from unknown device."
         actions={

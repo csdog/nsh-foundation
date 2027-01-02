@@ -65,11 +65,8 @@ fn register_assets(registry: &mut Registry) {
     // Geist and Geist Mono are also used by the surrounding gallery.
     let files: &'static [nsh_core::element::AssetFile] = assets!();
     for file in files {
-        // The packager reads the app icon from nsh.json. Hugeicons data URIs
-        // are already embedded by include_str! in the Create renderer.
-        if file.uri == "asset:/@docs/favicon.png"
-            || (file.uri.contains("/create-icons/hugeicons/") && file.uri.ends_with(".uri"))
-        {
+        // The packager reads the app icon from nsh.json.
+        if file.uri == "asset:/@docs/favicon.png" {
             continue;
         }
         let one = std::slice::from_ref(file);

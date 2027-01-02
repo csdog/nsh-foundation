@@ -19,11 +19,34 @@ The original rollout is archived. [Component plan](archive/PLAN.md) · [Release 
 | Path | Responsibility |
 | --- | --- |
 | [crates/components](crates/components) | Reusable Rust components and standalone component tests. |
+| [crates/foundation-core](crates/foundation-core) | Shared theme and UI primitives, re-exported through `components`. |
+| [crates/highlight](crates/highlight) | Syntax highlighting and ANSI parsing for Code Block. |
 | [crates/rsx-macro](crates/rsx-macro) | TSX-style `rsx!` procedural macro. |
 | [apps/docs](apps/docs) | Native Shell `App` entry point, gallery layout, previews, demo assets, and gallery tests. |
 | [vendors](vendors) | Upstream shadcn registry sources and third-party design references. |
 
 To consume the components from another project, add `components` as a path dependency pointing to `crates/components`. Import components through `components`. The gallery starts at the Rust [App](apps/docs/src/lib.rs) selected by [nsh.json](nsh.json). The sidebar, route matching and lazy article factories share [docs_routes.in](apps/docs/src/docs_routes.in). Keep the Rust root when packaging the gallery so NSH 0.11 can split components constructed with `ComponentElement::by_name`. The root [App.tsx](App.tsx) is only an adapter for native test fixtures.
+
+Component entry points live in `crates/components/src/<name>/<name>.rs`.
+Keep TSX props, events, bindings and registration beside them in `<name>/<name>_tsx.rs`.
+The shared `components::tsx` module in `component_tsx.rs` preserves existing imports.
+
+Gallery assets in `apps/docs/assets` include example photos and avatars, Create
+preview fonts, app/tray icons, and light/dark Blocks thumbnails for narrow
+screens. The [Blocks notices](apps/docs/assets/blocks/LICENSE.txt) list their
+sources. Keep test snapshots in the baseline repository. Use `nsh-icon` for
+interface glyphs. The gallery pins the same fork as the Hugeicons starter so
+all five icon sets share one Rust icon type.
+
+## Build profiles
+
+Use `cargo build --release` for optimized builds or `cargo build --profile release-fast`
+for stripped dev builds. The latter inherits dev assertions and overflow checks.
+For a parallel Rust frontend, install `rustup toolchain install nightly --profile minimal`
+and run `scripts/cargo-parallel.sh build --profile release-fast`. It uses four
+frontend threads per compiler process by default. Set `NSH_FRONTEND_THREADS` to
+adjust this independently of Cargo's `-j`. Regular Cargo commands keep the pinned
+stable compiler, where `--jobs-frontend` is unstable.
 
 ## Run
 
@@ -166,7 +189,7 @@ and `DrawerOverlay`, and exposes `swipe_handle` to style its interactive
 | Snap Points | Drag or operate the handle to switch between 31 rem and full height. |
 | Responsive | Edit a profile in a centered dialog from 768 px upward and a bottom drawer on narrower windows. |
 
-Drawer state, positioning, gestures, and slots live in the component library. The gallery owns the Drawer examples and page layout. [Drawer component](crates/components/src/drawer.rs) · [Drawer previews](apps/docs/src/examples/drawer_examples/mod.rs) · [Gallery layout](apps/docs/src/docs.rs) · [Upstream references](vendors/shadcn/README.md)
+Drawer state, positioning, gestures, and slots live in the component library. The gallery owns the Drawer examples and page layout. [Drawer component](crates/components/src/drawer/drawer.rs) · [Drawer previews](apps/docs/src/examples/drawer_examples/mod.rs) · [Gallery layout](apps/docs/src/docs.rs) · [Upstream references](vendors/shadcn/README.md)
 
 ```sh
 cargo fmt --all --check

@@ -103,6 +103,10 @@ fn packaged_assets_exclude_embedded_sources_and_keep_offline_fonts() {
             tray |= name == "tray.png";
             assert_ne!(name, "favicon.png");
             assert!(!name.ends_with(".uri"));
+            assert!(
+                !(name.starts_with("lucide/") && name.ends_with(".svg")),
+                "{name}"
+            );
             if name.ends_with(".woff2") {
                 fonts.push(name);
             }

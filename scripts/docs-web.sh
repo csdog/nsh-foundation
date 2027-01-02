@@ -27,6 +27,18 @@ if [[ $# == 1 ]]; then
     esac
 fi
 seed_runner .
+# NSH 0.11 discovers the native modules in Git dependencies, but does
+# not resolve this set's TSX export. Stage the locked crate's own entry.
+cargo metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown | python3 -c '
+import json, shutil, sys
+from pathlib import Path
+manifest, = (Path(p["manifest_path"]) for p in json.load(sys.stdin)["packages"]
+             if p["name"] == "nsh-icon-lucide")
+entry = json.loads(manifest.with_name("nsh.json").read_text())["exports"]["nsh-icon-lucide"]
+dest = Path("apps/docs/web/.nsh/lucide.ts")
+dest.parent.mkdir(parents=True, exist_ok=True)
+shutil.copyfile(manifest.parent / entry, dest)
+'
 rustc --edition=2024 scripts/generate-tsx.rs -o .nsh/generate-tsx
 .nsh/generate-tsx
 if [ "$#" -eq 0 ]; then
@@ -39,7 +51,7 @@ if [ "$#" -eq 0 ]; then
             precompress dist/nsh-foundation/nsh.*.wasm
     fi
     .nsh/generate-tsx dist/nsh-foundation
-    cp apps/docs/assets/create-icons/LICENSES.txt dist/nsh-foundation/create-icon-licenses.txt
+    cp apps/docs/assets/icon-licenses.txt dist/nsh-foundation/create-icon-licenses.txt
     python3 scripts/generate-registry.py dist/nsh-foundation
     if [[ $quality11 == 1 ]]; then
         python3 deploy/sites-build.py

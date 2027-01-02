@@ -9,16 +9,16 @@ from publish import PLATFORMS
 class Impact(unittest.TestCase):
     def test_owners(self):
         self.assertEqual(affected([
-            "crates/components/src/alert_dialog.rs",
-            "crates/components/src/avatar/tsx.rs",
+            "crates/components/src/alert_dialog/alert_dialog.rs",
+            "crates/components/src/avatar/avatar_tsx.rs",
             "apps/docs/src/examples/alert_dialog_examples/demo_rust.rs",
         ], {"alert-dialog", "avatar"}), {"alert-dialog", "avatar"})
 
     def test_shared_or_unknown_forces_full(self):
         for path in ("Cargo.lock", "nsh.json", "apps/docs/web/fonts/demo.woff2",
-                     "apps/docs/src/docs.rs", "crates/components/src/theme.rs",
-                     "crates/components/src/new_component.rs"):
-            self.assertIsNone(affected(["crates/components/src/avatar.rs", path], {"avatar"}))
+                     "apps/docs/src/docs.rs", "crates/foundation-core/src/theme.rs",
+                     "crates/components/src/new_component/new_component.rs"):
+            self.assertIsNone(affected(["crates/components/src/avatar/avatar.rs", path], {"avatar"}))
         self.assertEqual(affected(["README.md"], set()), set())
 
     def test_separate_read_only_suites(self):

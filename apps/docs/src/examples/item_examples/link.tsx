@@ -1,6 +1,7 @@
 import { View } from "nsh";
 import { Link } from "nsh/base";
 import { Icon } from "nsh-icon";
+import { ChevronRight, ExternalLink } from "nsh-icon-lucide";
 import { Item } from "nsh-foundation/native";
 
 export function Example() {
@@ -13,7 +14,7 @@ export function Example() {
         <Item
           title="Visit our documentation"
           description="Learn how to get started with our components."
-          actions={<Icon icon="asset:/@docs/lucide/chevron-right.svg" />}
+          actions={<Icon icon={ChevronRight} />}
         />
       </Link>
       <Link href="https://github.com/shadcn-ui/ui" class="w-full">
@@ -21,7 +22,7 @@ export function Example() {
           variant="outline"
           title="External resource"
           description="Open the shadcn/ui source repository."
-          actions={<Icon icon="asset:/@docs/lucide/external-link.svg" />}
+          actions={<Icon icon={ExternalLink} />}
         />
       </Link>
     </View>

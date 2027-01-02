@@ -3,6 +3,7 @@
   "id": "com.example.nshfoundation",
   "rust": "..",
   "entry": "Web.tsx",
+  "resolve": { "alias": { "nsh-icon-lucide": "./.nsh/lucide.ts" } },
   "capabilities": {
     "host": ["reloadPage", "previewFont"],
     "openUrl": { "schemes": ["https", "http"] },

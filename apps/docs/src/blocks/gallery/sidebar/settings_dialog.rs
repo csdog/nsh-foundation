@@ -227,7 +227,7 @@ pub(in crate::blocks::gallery) fn preview(
                 )
         }))
 }
-// Lucide icons. The distribution notice is in assets/create-icons/LICENSES.txt.
+// Lucide icons. The distribution notice is in assets/icon-licenses.txt.
 const SETTINGS: [(&str, &str); 12] = [
     (
         "Notifications",

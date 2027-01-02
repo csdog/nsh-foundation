@@ -8,11 +8,14 @@ publish = false
 components.workspace = true
 nsh-core.workspace = true
 nsh-base.workspace = true
-nsh-icon = "=0.2.4"
-nsh-icon-lucide = "=0.2.4"
-nsh-icon-phosphor = "=0.2.4"
-nsh-icon-remix = "=0.2.4"
-nsh-icon-tabler = "=0.2.4"
+# Use the registry starter’s pinned revision until Hugeicons is published.
+# All sets must share the same Icon type and native registration.
+nsh-icon = { git = "https://github.com/csdog/nsh-icon.git", rev = "badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c" }
+nsh-icon-hugeicons = { git = "https://github.com/csdog/nsh-icon.git", rev = "badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c" }
+nsh-icon-lucide = { git = "https://github.com/csdog/nsh-icon.git", rev = "badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c" }
+nsh-icon-phosphor = { git = "https://github.com/csdog/nsh-icon.git", rev = "badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c" }
+nsh-icon-remix = { git = "https://github.com/csdog/nsh-icon.git", rev = "badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c" }
+nsh-icon-tabler = { git = "https://github.com/csdog/nsh-icon.git", rev = "badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c" }
 chrono.workspace = true
 serde_json = "1"
 url = "2.5.9"
